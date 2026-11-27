@@ -32,7 +32,7 @@ PinnedMapIf::~PinnedMapIf() { releaseBpffs(); }
  */
 void PinnedMapIf::ensureBpffsMounted() {
   std::call_once(g_mount_init_flag, []() {
-    const char *bpffs_path = PATH_BPFFS;
+    const char *bpffs_path = PATH_ROOT_BPFFS;
     struct stat st{};
     if (stat(bpffs_path, &st) != 0) {
       if (mkdir(bpffs_path, 0755) != 0 && errno != EEXIST) {
@@ -51,6 +51,15 @@ void PinnedMapIf::ensureBpffsMounted() {
       GLOBAL_LOG(info, "Mounted bpffs at {}", bpffs_path);
       g_mounted_by_us.store(true);
     }
+
+    st = {};
+    const char *target_dir = PATH_BPFFS;
+    if (stat(target_dir, &st) != 0) {
+      if (mkdir(target_dir, 0755) != 0 && errno != EEXIST) {
+        throw EXCEPT(fmt::format("Failed to create {}: {}", target_dir, strerror(errno)));
+      }
+      GLOBAL_LOG(info, "Created bpffs subdir {}", target_dir);
+    }
   });
   ++g_mount_refcnt;
 }
@@ -60,10 +69,10 @@ void PinnedMapIf::ensureBpffsMounted() {
  */
 void PinnedMapIf::releaseBpffs() {
   if (--g_mount_refcnt == 0 && g_mounted_by_us.load()) {
-    if (umount(PATH_BPFFS) != 0) {
+    if (umount(PATH_ROOT_BPFFS) != 0) {
       LOG(warn, "Failed to unmount bpffs: {}", strerror(errno));
     } else {
-      LOG(info, "Unmounted bpffs at {}", PATH_BPFFS);
+      LOG(info, "Unmounted bpffs at {}", PATH_ROOT_BPFFS);
       g_mounted_by_us.store(false);
     }
   }
@@ -112,7 +121,7 @@ bool PinnedMapBase::createPinnedInfo(std::string_view name, size_t map_size) {
 
   ASSERT(!name.empty());
   auto map_name = std::string{name};
-  auto pin_path = std::string{PATH_BPFFS} + map_name;
+  auto pin_path = std::string{PATH_BPFFS} + "/" + map_name;
 
   int fd = bpf_obj_get(pin_path.c_str());
   if (fd < 0) {

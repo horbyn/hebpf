@@ -7,11 +7,54 @@
 namespace hebpf {
 
 template <typename T>
-Queue<T>::Queue() : capacity_{MAX_QUEUE_SIZE} {}
+Queue<T>::Queue()
+    : queue_{}, capacity_{MAX_QUEUE_SIZE}, cond_not_full_{}, cond_not_empty_{}, stopped_{false},
+      event_type_{0} {}
 
 template <typename T>
-Queue<T>::Queue(size_t capacity) : Queue{} {
+Queue<T>::Queue(size_t capacity, uint32_t event_type) : Queue{} {
   capacity_ = capacity;
+  event_type_ = event_type;
+}
+
+/**
+ * @brief 获取事件类型
+ *
+ * @return uint32_t 类型枚举值
+ */
+template <typename T>
+uint32_t Queue<T>::getType() const noexcept {
+  return event_type_;
+}
+
+/**
+ * @brief 裸数据推送队列
+ *
+ * @tparam T 包含公共首部的类型
+ * @param data 包含公共首部的数据
+ * @param size 包含公共首部的数据长度
+ * @return true 成功
+ * @return false 失败
+ */
+template <typename T>
+bool Queue<T>::pushBytes(const void *data, size_t size) {
+  if (data == nullptr) {
+    return false;
+  }
+
+  if (size < sizeof(T)) {
+    return false;
+  }
+
+  T item{};
+  if constexpr (std::is_trivially_copyable_v<T>) {
+    std::memcpy(&item, data, sizeof(T));
+  } else {
+    // TODO: 暂时不支持 non-trivially_copyable 类型
+    return false;
+  }
+  this->push(std::move(item));
+  return true;
 }
 
 /**

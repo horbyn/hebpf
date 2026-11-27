@@ -51,7 +51,7 @@ constexpr uint64_t MAX_CAPACITY{10240};
 
 Iotrace::Iotrace(std::unique_ptr<iotrace_bpf> skel)
     : ebpf::EbpfSkelIf<iotrace_bpf>{std::move(skel)} {
-  records_ = std::make_unique<Queue<hebpf_io_event>>(MAX_CAPACITY);
+  records_ = std::make_shared<Queue<hebpf_io_event>>(MAX_CAPACITY, RINGBUFF_IOTRACE);
   records_->start();
 }
 
@@ -89,16 +89,6 @@ void Iotrace::load() {
   }
 
   ebpf::EbpfSkelIf<iotrace_bpf>::load();
-
-  auto fd = bpf_map__fd(skel_->maps.hebpf_iotrc_rb);
-  if (fd < 0) {
-    throw EXCEPT(fmt::format("Cannot get ringbuffer fd: {}", getName()), true);
-  }
-  ringbuff_ = std::make_unique<ebpf::Ringbuffer>(
-      std::make_unique<Fd>(fd), EbpfSkelIf<iotrace_bpf>::io_ctx_,
-      ebpf::Ringbuffer::RingbufferCb{
-          FUNCTION_LINE, [this](void *data, size_t len) { return onEvent(data, len); }});
-  ringbuff_->init();
 }
 
 /**
@@ -166,17 +156,12 @@ nlohmann::json Iotrace::getPrometheusStatus() {
  */
 bool Iotrace::onConfigUpdate([[maybe_unused]] const nlohmann::json &config) { return false; }
 
-int Iotrace::onEvent(void *data, size_t data_sz) {
-  if (data_sz != sizeof(struct hebpf_io_event)) {
-    GLOBAL_LOG(error, "{} eBPF cb: invalid event size: {}", getName(), data_sz);
-    return -1;
-  }
-
-  auto *eve = static_cast<struct hebpf_io_event *>(data);
-  records_->push(*eve);
-
-  return 0;
-}
+/**
+ * @brief 获取事件队列
+ *
+ * @return std::shared_ptr<QueueRaw> 事件队列
+ */
+std::shared_ptr<QueueRaw> Iotrace::getQueue() { return records_; }
 
 } // namespace iotrace
 } // namespace services

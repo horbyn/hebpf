@@ -7,13 +7,6 @@
 
 #define MAX_TASK_ENTRIES 10240
 
-// 用于向用户态传递事件
-struct {
-  __uint(type, BPF_MAP_TYPE_RINGBUF);
-  __uint(max_entries, 256 * 1024); // 256KB
-  __uint(pinning, LIBBPF_PIN_BY_NAME);
-} hebpf_rq_rb SEC(".maps");
-
 // 存储任务被唤醒的时间戳 (pid -> timestamp)
 struct {
   __uint(type, BPF_MAP_TYPE_HASH);

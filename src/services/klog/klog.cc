@@ -3,22 +3,20 @@
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <netinet/ip.h>
-#include <sys/socket.h>
-#include "src/common/common.h"
+#include "src/common/assert.h"
+#include "src/common/exception.h"
 #include "src/loki/loki_client.h"
+#include "src/thread/thread.h"
 // clang-format on
 
 namespace hebpf {
 namespace services {
 namespace klog {
 
-Klog::Klog(std::weak_ptr<io::IoIf> io_ctx, std::string_view map_name, size_t map_size)
-    : mgr_(std::make_unique<ebpf::RingBufferMap>(map_name, map_size)), ringbuf_{}, ioctx_{io_ctx} {
+Klog::Klog(std::weak_ptr<io::IoIf> io_ctx, std::weak_ptr<QueueIf<struct log_event>> queue)
+    : ioctx_{io_ctx}, queue_{queue} {}
 
-  ringbuf_ = mgr_->getRingbuffer(
-      ioctx_, ebpf::Ringbuffer::RingbufferCb{
-                  FUNCTION_LINE, [this](void *data, size_t len) { return logEvent(data, len); }});
-}
+Klog::~Klog() {}
 
 /**
  * @brief 更新配置文件
@@ -28,7 +26,7 @@ Klog::Klog(std::weak_ptr<io::IoIf> io_ctx, std::string_view map_name, size_t map
 void Klog::update(const daemon::Configs &config) {
   bool enabled = config.getLokiEnabled();
   if (!enabled) {
-    std::lock_guard<std::mutex> lock{loki_mutex_};
+    std::lock_guard<std::mutex> lock{mutex_};
     loki_client_.reset();
     return;
   }
@@ -47,7 +45,7 @@ void Klog::update(const daemon::Configs &config) {
   auto new_client =
       std::make_shared<loki::LokiClient>(ioctx_, host, port, path, batch_size, flush_interval);
   {
-    std::lock_guard<std::mutex> lock{loki_mutex_};
+    std::lock_guard<std::mutex> lock{mutex_};
     loki_client_ = new_client;
   }
   LOG(info, "Loki client updated, host={}, port={}, path={}, batch={}, interval={}", host, port,
@@ -55,59 +53,119 @@ void Klog::update(const daemon::Configs &config) {
 }
 
 /**
- * @brief 内核日志回报
+ * @brief 启动内核日志消费线程
  *
- * @param data 内核日志
- * @param size 日志对象大小
- * @return int 成功返回 0，出错返回非 0
+ * @return true 成功
+ * @return false 失败
  */
-int Klog::logEvent(void *data, size_t size) {
-  if (size < sizeof(struct log_event)) {
-    LOG(error, "invalid event size: {} for log_event object size: {}", size,
-        sizeof(struct log_event));
-    return -1;
+bool Klog::start() {
+  if (running_.exchange(true)) {
+    return true;
   }
 
-  const struct log_event *event = static_cast<const struct log_event *>(data);
-  if (size < offsetof(struct log_event, msg)) {
-    LOG(error, "log_event size: {} is too small", size);
-    return -1;
+  auto thread = std::make_unique<thread::Thread>();
+  if (thread == nullptr) {
+    running_.store(false);
+    return false;
+  }
+  thread->setName("klog-consumer");
+  thread->start(std::bind(&Klog::run, this));
+  thread_ = std::move(thread);
+
+  LOG(info, "Kernel log consumer started");
+  return true;
+}
+
+/**
+ * @brief 停用内核日志消费线程
+ *
+ */
+void Klog::stop() {
+  if (!running_.exchange(false)) {
+    return;
   }
 
-  auto klevel = event->level;
+  if (thread_ != nullptr && thread_->joinable()) {
+    thread_->join();
+    thread_.reset();
+  }
+
+  LOG(info, "Kernel log consumer stopped");
+}
+
+/**
+ * @brief 启动线程
+ *
+ */
+void Klog::run() {
+  constexpr int sleep_time_sec = 1;
+
+  try {
+    while (running_.load()) {
+      std::this_thread::sleep_for(std::chrono::seconds(sleep_time_sec));
+
+      // 由于 klog 这个对象启动时只有当前这个线程访问 queue_，因此不需要 data race，不需要加锁
+      auto queue = queue_.lock();
+      if (queue == nullptr) {
+        continue;
+      }
+
+      auto events = queue->drain();
+      for (const auto &eve : events) {
+        handle(eve);
+      }
+
+    } // end while()
+  } catch (const except::Exception &exc) {
+    LOG(error, "Kernel log consumer thread exception: {} with {}", exc.what(), exc.stackFrame());
+  }
+}
+
+/**
+ * @brief 消费单个日志消息
+ *
+ * @param event 日志事件
+ * @return true 成功
+ * @return false 失败
+ */
+bool Klog::handle(const log_event &event) {
+  auto klevel = event.level;
   if (static_cast<uint32_t>(klevel) < static_cast<uint32_t>(getLevel())) {
-    return 0;
+    return false;
   }
 
   char formatted_msg[1024]{};
   int pos = 0;
-  const char *fmt = event->msg;
   int arg_idx = 0;
 
-  while (*fmt && pos < (int)sizeof(formatted_msg) - 1) {
-    if (*fmt != '%') {
-      formatted_msg[pos++] = *fmt++;
+  const size_t msg_len = std::min<size_t>(event.msg_len, MAX_LOG_MSG - 1);
+  for (size_t i = 0; i < msg_len && pos < (int)sizeof(formatted_msg) - 1;) {
+    char c = event.msg[i++];
+    if (c != '%') {
+      formatted_msg[pos++] = c;
       continue;
     }
 
-    ++fmt; // 跳过 %
-    if (*fmt == '%') {
-      formatted_msg[pos++] = '%';
-      ++fmt;
+    if (i >= msg_len) {
+      break;
+    }
+
+    char spec = event.msg[i++];
+    if (spec == '%') {
+      formatted_msg[pos++] = '%'; // 跳过 %
       continue;
     }
 
-    char spec = *fmt;
     // 支持原生格式化字符 d, u, x, X, p
     // 和 hebpf 扩展字符 P, A
     if (spec == 'd' || spec == 'u' || spec == 'x' || spec == 'X' || spec == 'p' || spec == 'P' ||
         spec == 'A') {
       if (arg_idx >= MAX_ARGS_CNT) {
         pos += snprintf(formatted_msg + pos, sizeof(formatted_msg) - pos, "<missing>");
-        ++fmt;
+        ++i;
         continue;
       }
-      uint64_t val = event->args[arg_idx++];
+      uint64_t val = event.args[arg_idx++];
 
       int len = 0;
       switch (spec) {
@@ -157,11 +215,11 @@ int Klog::logEvent(void *data, size_t size) {
       if (len > 0) {
         pos += len;
       }
-      ++fmt;
+      ++i;
     } else {
       formatted_msg[pos++] = '%';
       formatted_msg[pos++] = spec;
-      ++fmt;
+      ++i;
     }
   } // end while()
   formatted_msg[pos] = '\0';
@@ -204,14 +262,15 @@ int Klog::logEvent(void *data, size_t size) {
 
   std::shared_ptr<loki::LokiClientIf> client{};
   {
-    std::lock_guard<std::mutex> lock{loki_mutex_};
+    std::lock_guard<std::mutex> lock{mutex_};
     client = loki_client_;
   }
   if (client != nullptr) {
+    // TODO: 直接在线程内进行会导致 HOL blocking
     client->push(formatted_msg, extra_labels);
   }
 
-  return 0;
+  return true;
 }
 
 } // namespace klog

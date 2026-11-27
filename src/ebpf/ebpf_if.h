@@ -7,6 +7,7 @@
 #include <vector>
 #include "nlohmann/json.hpp"
 #include "src/daemon/configurable.h"
+#include "src/data/queue_if.h"
 #include "src/io/io_if.h"
 #include "src/log/logger.h"
 // clang-format on
@@ -34,6 +35,7 @@ public:
   virtual nlohmann::json getPrometheusStatus() = 0;
   virtual nlohmann::json getDebugStatus() const = 0;
   virtual int getRunningFd(daemon::HookType hook_type) const = 0;
+  virtual std::shared_ptr<QueueRaw> getQueue() = 0;
 };
 
 /**
@@ -64,6 +66,7 @@ protected:
   nlohmann::json getPrometheusStatus() override;
   nlohmann::json getDebugStatus() const override;
   int getRunningFd(daemon::HookType hook_type) const override;
+  std::shared_ptr<QueueRaw> getQueue() override;
   [[nodiscard]] bool onConfigUpdate(const nlohmann::json &config) override;
 
   std::unique_ptr<T> skel_;

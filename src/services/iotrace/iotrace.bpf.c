@@ -4,6 +4,7 @@
 #include <bpf/bpf_tracing.h>
 #include <bpf/bpf_core_read.h>
 #include "src/ebpf/ebpf_chain.h"
+#include "src/ebpf/ebpf_ringbuf.bpf.h"
 #include "iotrace_comm.h"
 // clang-format on
 
@@ -31,13 +32,6 @@ struct {
   __type(value, struct start_times);
   __uint(pinning, LIBBPF_PIN_BY_NAME);
 } hebpf_iotrc_stm SEC(".maps");
-
-// 用于向用户态发送事件的 Ring Buffer
-struct {
-  __uint(type, BPF_MAP_TYPE_RINGBUF);
-  __uint(max_entries, 256 * 1024); // 256KB
-  __uint(pinning, LIBBPF_PIN_BY_NAME);
-} hebpf_iotrc_rb SEC(".maps");
 
 /**
  * @brief 从 bio 中提取设备号和扇区号
@@ -141,8 +135,9 @@ int BPF_PROG(hebpf_iotrace_block_rq_issue, struct request *rq) {
     // 计算 I2D (Insert -> Dispatch)
     if (times->i_ts > 0) {
       __u64 i2d = now - times->i_ts;
-      struct hebpf_io_event *eve = bpf_ringbuf_reserve(&hebpf_iotrc_rb, sizeof(*eve), 0);
+      struct hebpf_io_event *eve = bpf_ringbuf_reserve(&hebpf_ringbuf, sizeof(*eve), 0);
       if (eve != NULL) {
+        eve->hdr.type = RINGBUFF_IOTRACE;
         eve->latency_ns = i2d;
         eve->type = IO_TYPE_I2D;
         eve->dev = dev;
@@ -184,8 +179,9 @@ int BPF_PROG(hebpf_iotrace_block_rq_complete, struct request *rq, blk_status_t e
     // 计算 D2C (Dispatch -> Complete)
     if (times->d_ts > 0) {
       __u64 d2c = now - times->d_ts;
-      struct hebpf_io_event *eve = bpf_ringbuf_reserve(&hebpf_iotrc_rb, sizeof(*eve), 0);
+      struct hebpf_io_event *eve = bpf_ringbuf_reserve(&hebpf_ringbuf, sizeof(*eve), 0);
       if (eve != NULL) {
+        eve->hdr.type = RINGBUFF_IOTRACE;
         eve->latency_ns = d2c;
         eve->type = IO_TYPE_D2C;
         eve->dev = dev;
@@ -199,8 +195,9 @@ int BPF_PROG(hebpf_iotrace_block_rq_complete, struct request *rq, blk_status_t e
     // 计算 Q2C (Queue -> Complete)
     if (times->q_ts > 0) {
       __u64 q2c = now - times->q_ts;
-      struct hebpf_io_event *eve = bpf_ringbuf_reserve(&hebpf_iotrc_rb, sizeof(*eve), 0);
+      struct hebpf_io_event *eve = bpf_ringbuf_reserve(&hebpf_ringbuf, sizeof(*eve), 0);
       if (eve != NULL) {
+        eve->hdr.type = RINGBUFF_IOTRACE;
         eve->latency_ns = q2c;
         eve->type = IO_TYPE_Q2C;
         eve->dev = dev;

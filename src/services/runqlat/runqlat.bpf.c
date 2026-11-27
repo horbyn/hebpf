@@ -3,6 +3,7 @@
 #include <bpf/bpf_core_read.h>
 #include <bpf/bpf_tracing.h> // 提供 BPF_PROG 宏
 #include "src/ebpf/ebpf_chain.h"
+#include "src/ebpf/ebpf_ringbuf.bpf.h"
 #include "src/services/klog/klog_helpers.bpf.h"
 #include "runqlat.bpf.h"
 #include "runqlat_comm.h"
@@ -75,8 +76,9 @@ int BPF_PROG(hebpf_runqlat_sched_switch, bool preempt, struct task_struct *prev,
     // 只有当延迟超过阈值时才上报
     if (latency >= latency_threshold_ns) {
 
-      struct rq_event *eve = bpf_ringbuf_reserve(&hebpf_rq_rb, sizeof(*eve), 0);
+      struct rq_event *eve = bpf_ringbuf_reserve(&hebpf_ringbuf, sizeof(*eve), 0);
       if (eve != NULL) {
+        eve->hdr.type = RINGBUFF_RUNQLAT;
         eve->pid = next_pid;
         eve->tgid = (__u32)get_tgid(next);
         eve->prev_pid = prev_pid;

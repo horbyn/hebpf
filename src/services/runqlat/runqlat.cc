@@ -50,7 +50,7 @@ namespace runqlat {
 Runqlat::Runqlat(std::unique_ptr<runqlat_bpf> skel)
     : ebpf::EbpfSkelIf<runqlat_bpf>{std::move(skel)} {
   updateClockOffset();
-  records_ = std::make_unique<Queue<rq_event>>(MAX_CAPACITY);
+  records_ = std::make_shared<Queue<rq_event>>(MAX_CAPACITY, RINGBUFF_RUNQLAT);
   records_->start();
 }
 
@@ -85,16 +85,6 @@ void Runqlat::load() {
   }
 
   ebpf::EbpfSkelIf<runqlat_bpf>::load();
-
-  auto fd = bpf_map__fd(skel_->maps.hebpf_rq_rb);
-  if (fd < 0) {
-    throw EXCEPT(fmt::format("Cannot get ringbuffer fd: {}", getName()), true);
-  }
-  ringbuff_ = std::make_unique<ebpf::Ringbuffer>(
-      std::make_unique<Fd>(fd), EbpfSkelIf<runqlat_bpf>::io_ctx_,
-      ebpf::Ringbuffer::RingbufferCb{
-          FUNCTION_LINE, [this](void *data, size_t len) { return onEvent(data, len); }});
-  ringbuff_->init();
 }
 
 /**
@@ -147,6 +137,13 @@ nlohmann::json Runqlat::getPrometheusStatus() {
 
   return metrics;
 }
+
+/**
+ * @brief 获取事件队列
+ *
+ * @return std::shared_ptr<QueueRaw> 队列
+ */
+std::shared_ptr<QueueRaw> Runqlat::getQueue() { return records_; }
 
 /**
  * @brief run queue 采集程序配置更新时触发
@@ -209,25 +206,6 @@ std::string Runqlat::formatLatencyNs(uint64_t ns) {
  */
 std::string Runqlat::safeComm(const char (&comm)[MAX_PROG_NAME]) {
   return std::string{comm, strnlen(comm, MAX_PROG_NAME)};
-}
-
-/**
- * @brief 内核事件到达
- *
- * @param data 内核数据
- * @param data_sz 内核数据长度
- * @return int 成功返回 0，失败返回 -1
- */
-int Runqlat::onEvent([[maybe_unused]] void *data, size_t data_sz) {
-  if (data_sz != sizeof(struct rq_event)) {
-    GLOBAL_LOG(error, "{} eBPF cb: invalid event size: {}", getName(), data_sz);
-    return -1;
-  }
-
-  auto *eve = static_cast<struct rq_event *>(data);
-  records_->push(*eve);
-
-  return 0;
 }
 
 /**

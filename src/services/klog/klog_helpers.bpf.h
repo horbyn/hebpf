@@ -4,18 +4,13 @@
 #include <vmlinux.h>
 #include <bpf/bpf_helpers.h>
 #include "src/ebpf/ebpf_chain.h"
+#include "src/ebpf/ebpf_ringbuf.bpf.h"
 #include "klog.bpf.h"
 // clang-format on
 
 #ifdef __cplusplus
 extern "C" {
 #endif
-
-struct {
-  __uint(type, BPF_MAP_TYPE_RINGBUF);
-  __uint(max_entries, KLOG_BUFFER_SIZE);
-  __uint(pinning, LIBBPF_PIN_BY_NAME); // 声明为 pinning
-} hebpf_klog SEC(".maps");
 
 /**
  * @brief 辅助函数：封装内核态日志结构体，发送日志结构体到 ring buffer
@@ -28,16 +23,16 @@ static __always_inline void bpf_log_event_internal(uint16_t level, const char *m
                                                    uint64_t args[MAX_ARGS_CNT]) {
   uint16_t msg_len = 0;
 #pragma unroll
-  for (int i = 0; msg[i]; ++i) {
+  for (int i = 0; i < MAX_LOG_MSG - 1 && msg[i] != NULL; ++i) {
     ++msg_len;
   }
 
-  size_t total_size = sizeof(struct log_event) + msg_len + 1;
-  struct log_event *loge = bpf_ringbuf_reserve(&hebpf_klog, total_size, 0);
+  struct log_event *loge = bpf_ringbuf_reserve(&hebpf_ringbuf, sizeof(struct log_event), 0);
   if (loge == NULL) {
     return;
   }
 
+  loge->hdr.type = RINGBUFF_KLOG;
   loge->level = level;
   loge->msg_len = msg_len;
 

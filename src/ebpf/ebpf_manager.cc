@@ -45,22 +45,20 @@ EbpfManager::~EbpfManager() {
 }
 
 /**
- * @brief 获取所有已加载的 eBPF 程序
+ * @brief 获取所有 eBPF 程序的内核态数据
  *
- * @return std::vector<EbpfIf *> 程序数组
+ * @return nlohmann::json 所有程序的内核态数据
  */
-std::vector<EbpfIf *> EbpfManager::getAllServices() const {
-  std::vector<EbpfIf *> result{};
-  if (services_ == nullptr) {
-    return result;
-  }
+nlohmann::json EbpfManager::getPrometheusStatus() const {
+  std::lock_guard<std::mutex> lock{mutex_};
 
-  {
-    std::lock_guard<std::mutex> lock{mutex_};
-    for (auto &elem : *services_) {
-      result.push_back(elem.second.instance.get());
+  auto result = nlohmann::json::array();
+  for (const auto &[_, handle] : *services_) {
+    if (handle.instance != nullptr) {
+      result.emplace_back(handle.instance->getPrometheusStatus());
     }
   }
+
   return result;
 }
 
@@ -70,9 +68,7 @@ std::vector<EbpfIf *> EbpfManager::getAllServices() const {
  * @param out 配置文件
  */
 nlohmann::json EbpfManager::getDebugStatus() const {
-  if (services_ == nullptr) {
-    return nlohmann::json{};
-  }
+  std::lock_guard<std::mutex> lock{mutex_};
   return *services_;
 }
 
@@ -98,6 +94,18 @@ bool EbpfManager::setIoContext(std::weak_ptr<io::IoIf> io_ctx) {
 bool EbpfManager::setInotifyManager(std::weak_ptr<inotify::InotifyManagerIf> inotify_manager) {
   inotify_mgr_ = inotify_manager;
   return static_cast<bool>(inotify_mgr_.lock());
+}
+
+/**
+ * @brief 设置 pinned map 管理器
+ *
+ * @param pinned_map 管理器
+ * @return true 成功
+ * @return false 失败
+ */
+bool EbpfManager::setPinnedMap(std::weak_ptr<RingBufferMap> pinned_map) {
+  pinned_map_ = pinned_map;
+  return static_cast<bool>(pinned_map_.lock());
 }
 
 /**
@@ -288,6 +296,16 @@ int EbpfManager::loadService(const ServiceKey &hook, const daemon::ConfigEbpfPtr
       return FD_INVALID;
     }
 
+    auto queue = temp_instance->getQueue();
+    if (queue != nullptr) {
+      auto pinned = pinned_map_.lock(); // 当前逻辑保证不会并发访问 pinned_map_，因此不加锁
+      if (pinned != nullptr) {
+        pinned->registerQueue(queue);
+      } else {
+        LOG(warn, "Pinned map manager was stopped which will miss kernel data");
+      } // end if(pinned map)
+    } // end if(queue)
+
     running_fd = temp_instance->getRunningFd(hook.hook.hook);
     if (services_->find(hook) != services_->end()) {
       LOG(warn, "Service already loaded: {}", service_name);
@@ -338,6 +356,18 @@ bool EbpfManager::unloadService(const ServiceKey &hook) {
     std::string serv_name{"UNKNOWN"};
     if (serv.instance != nullptr) {
       serv_name = serv.instance->getName();
+
+      auto queue = serv.instance->getQueue();
+      if (queue != nullptr) {
+        auto pinned = pinned_map_.lock();
+        if (pinned == nullptr) {
+          LOG(error, "Pinned map was dropped which will still emit kernel data");
+          return false;
+        }
+
+        pinned->unregisterQueue(queue->getType());
+      } // end if(queue)
+
       serv.instance->stop();
       serv.instance.reset();
     }

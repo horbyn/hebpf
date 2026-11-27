@@ -4,6 +4,7 @@
 #include <unordered_map>
 #include "nlohmann/json.hpp"
 #include "src/daemon/hooks.h"
+#include "src/ebpf/pinned_ringbuffer_map.h"
 #include "src/event/event_holder.h"
 #include "src/inotify/inotify_manager_if.h"
 #include "src/io/io_if.h"
@@ -19,11 +20,12 @@ public:
   explicit EbpfManager(std::weak_ptr<event::EventBusIf> event_bus);
   ~EbpfManager();
 
-  std::vector<EbpfIf *> getAllServices() const;
+  nlohmann::json getPrometheusStatus() const;
   nlohmann::json getDebugStatus() const;
 
   bool setIoContext(std::weak_ptr<io::IoIf> io_ctx);
   bool setInotifyManager(std::weak_ptr<inotify::InotifyManagerIf> inotify_manager);
+  bool setPinnedMap(std::weak_ptr<RingBufferMap> pinned_map);
 
 private:
   bool applyDiff(std::vector<daemon::Diff> &diff, daemon::HookMap &result, bool rollback);
@@ -39,6 +41,7 @@ private:
   mutable std::mutex mutex_;
   std::weak_ptr<io::IoIf> io_ctx_;
   std::weak_ptr<inotify::InotifyManagerIf> inotify_mgr_;
+  std::weak_ptr<RingBufferMap> pinned_map_;
   std::shared_ptr<ServiceMap> services_;
   std::vector<daemon::Diff> diff_;
 };

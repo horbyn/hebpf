@@ -132,12 +132,21 @@ int main(int argc, char **argv) {
       throw EXCEPT("Failed to create event bus");
     }
 
+    auto pinned_ringbuf = std::make_shared<ebpf::RingBufferMap>(RINGBUF_NAME, RINGBUF_SIZE, io_ctx);
+    if (pinned_ringbuf == nullptr) {
+      throw EXCEPT("Failed to create pinned ringbuf manager");
+    }
+    pinned_ringbuf->init();
+
     auto ebpf_manager = std::make_unique<ebpf::EbpfManager>(event_bus);
     if (!ebpf_manager->setIoContext(io_ctx)) {
       throw EXCEPT("Failed to setup io context");
     }
     if (!ebpf_manager->setInotifyManager(inotify)) {
       throw EXCEPT("Failed to setup inotify manager");
+    }
+    if (!ebpf_manager->setPinnedMap(pinned_ringbuf)) {
+      throw EXCEPT("Failed to setup pinned ringbuf manager");
     }
     auto daemon = std::make_shared<daemon::Daemon>(
         std::make_unique<daemon::ConfigManager>(event_bus),
@@ -175,7 +184,14 @@ int main(int argc, char **argv) {
     // TODO: 日志等级转换不能直接强制转换
     kconfig.setConfig(CONFIG_IDX_KLOG, static_cast<__u64>(configs.getLevel()));
 
-    auto klog = std::make_shared<services::klog::Klog>(io_ctx);
+    auto klog_queue = std::make_shared<Queue<struct log_event>>(MAX_QUEUE_SIZE, RINGBUFF_KLOG);
+    klog_queue->start();
+    if (!pinned_ringbuf->registerQueue(klog_queue)) {
+      throw EXCEPT("Failed to register kernel log queue");
+    }
+
+    auto klog = std::make_shared<services::klog::Klog>(io_ctx, klog_queue);
+    klog->start();
     watcher->attach(klog);
 
     watcher->startWatching(daemon::CONFIGS_DEFAULT); // 开始初始化配置并启动 eBPF 程序
@@ -192,6 +208,9 @@ int main(int argc, char **argv) {
       http_debug->stop();
     }
 
+    klog_queue->stop();
+    pinned_ringbuf->unregisterQueue(klog_queue->getType());
+    klog->stop();
     inotify->destroyManager();
     daemon->stop();
     if (monitor != nullptr) {

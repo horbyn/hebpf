@@ -2,9 +2,11 @@
 
 // clang-format off
 #include "ebpf_if.h"
+#include <bpf/libbpf.h>
 #include "src/common/assert.h"
 #include "src/common/exception.h"
 #include "src/fd/fd_if.h"
+#include "ebpf_common.h"
 // clang-format on
 
 namespace hebpf {
@@ -38,7 +40,10 @@ EbpfSkelIf<T>::operator bool() const {
 template <typename T>
 void EbpfSkelIf<T>::open() {
   if (skel_ == nullptr) {
-    skel_ = std::unique_ptr<T>(T::open(nullptr));
+    struct bpf_object_open_opts opts{};
+    opts.sz = sizeof(opts);
+    opts.pin_root_path = PATH_BPFFS;
+    skel_ = std::unique_ptr<T>(T::open(&opts));
   }
 }
 
@@ -173,6 +178,16 @@ nlohmann::json EbpfSkelIf<T>::getDebugStatus() const {
 template <typename T>
 int EbpfSkelIf<T>::getRunningFd([[maybe_unused]] daemon::HookType hook_type) const {
   return FD_INVALID;
+}
+
+/**
+ * @brief 获取事件队列
+ *
+ * @return std::shared_ptr<QueueRaw> 队列
+ */
+template <typename T>
+std::shared_ptr<QueueRaw> EbpfSkelIf<T>::getQueue() {
+  return nullptr;
 }
 
 /**

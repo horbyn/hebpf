@@ -2,12 +2,25 @@
 
 // clang-format off
 #include "lockfree_queue_boost.h"
+#include "src/common/exception.h"
 // clang-format on
 
 namespace hebpf {
 
 template <typename T>
-LockfreeQueueBoost<T>::LockfreeQueueBoost(size_t capacity) : queue_(capacity) {}
+LockfreeQueueBoost<T>::LockfreeQueueBoost(size_t capacity, uint32_t event_type)
+    : queue_(capacity), event_type_{event_type} {}
+
+template <typename T>
+uint32_t LockfreeQueueBoost<T>::getType() const noexcept {
+  return event_type_;
+}
+
+template <typename T>
+bool LockfreeQueueBoost<T>::pushBytes([[maybe_unused]] const void *data,
+                                      [[maybe_unused]] size_t size) {
+  throw EXCEPT("not implemented");
+}
 
 /**
  * @brief 元素入队

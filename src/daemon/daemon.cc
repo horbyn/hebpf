@@ -52,14 +52,19 @@ void Daemon::stop() {
 
   running_.store(false);
 
+  std::unique_ptr<thread::ThreadIf> producer{};
   {
     std::lock_guard<std::mutex> lock{queue_mutex_};
-    if (producer_thread_ != nullptr && producer_thread_->joinable()) {
-      producer_thread_->join();
-      producer_thread_.reset();
+    producer = std::move(producer_thread_);
+  }
 
-      LOG(info, "Daemon productor stopped");
-    }
+  if (producer != nullptr && producer->joinable()) {
+    producer->join();
+    LOG(info, "Daemon productor stopped");
+  }
+
+  {
+    std::lock_guard<std::mutex> lock{queue_mutex_};
     if (status_queue_ != nullptr) {
       status_queue_->stop();
       status_queue_.reset();
@@ -130,22 +135,19 @@ void Daemon::produceLoop() noexcept {
   try {
     while (running_.load()) {
       if (ebpf_mngr_ != nullptr) {
-        auto services = ebpf_mngr_->getAllServices();
-        for (const auto service : services) {
-          if (service != nullptr) {
-            auto status = service->getPrometheusStatus();
-            if (!status.contains(JKEY_METRICS_METRICS) || status.at(JKEY_METRICS_METRICS).empty()) {
-              continue;
-            }
-            std::shared_ptr<QueueDaemonMonitor> queue{};
-            {
-              std::lock_guard<std::mutex> lock{queue_mutex_};
-              queue = status_queue_;
-            }
-            if (queue != nullptr && !queue->full()) {
-              queue->push(status);
-            }
-          } // end if(service != nullptr)
+        auto status = ebpf_mngr_->getPrometheusStatus();
+        for (const auto &stat : status) {
+          if (!stat.contains(JKEY_METRICS_METRICS) || stat.at(JKEY_METRICS_METRICS).empty()) {
+            continue;
+          }
+          std::shared_ptr<QueueDaemonMonitor> queue{};
+          {
+            std::lock_guard<std::mutex> lock{queue_mutex_};
+            queue = status_queue_;
+          }
+          if (queue != nullptr && !queue->full()) {
+            queue->push(stat);
+          }
         } // end for()
       } // end if(ebpf_mngr_ != nullptr)
 

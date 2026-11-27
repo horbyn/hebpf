@@ -47,7 +47,7 @@ RUN apt-get update && apt install -y --no-install-recommends ca-certificates && 
     # mac 全局忽略 .DS_Store 配置文件
     # ref to: https://orianna-zzo.github.io/sci-tech/2018-01/mac%E4%B8%ADgit%E5%BF%BD%E7%95%A5.ds_store%E6%96%87%E4%BB%B6/
     echo "# Mac OS specified" > ~/.gitignore_global && \
-    echo "**/.DS_Store" > ~/.gitignore_global && \
+    echo "**/.DS_Store" >> ~/.gitignore_global && \
     git config --global core.excludesfile ~/.gitignore_global
 
 CMD ["/sbin/init"]

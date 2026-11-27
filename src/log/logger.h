@@ -37,6 +37,7 @@ enum class Id : std::uint8_t {
   hebpf,
   inotify,
   io,
+  kernelog,
   loki,
   monitor,
   prometheus,

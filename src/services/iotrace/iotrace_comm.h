@@ -1,5 +1,7 @@
 #pragma once
 
+#include "src/ebpf/ebpf_ringbuf.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -11,6 +13,7 @@ extern "C" {
 
 // 上报给用户态的 I/O 事件结构
 struct hebpf_io_event {
+  ringbuf_comm_hdr_t hdr;
   unsigned long long latency_ns; // 延迟时间（纳秒）
   unsigned int type;             // 延迟类型 (Q2C, D2C, I2D)
   unsigned int dev;              // 设备号

@@ -2,12 +2,14 @@
 
 // clang-format off
 #include "generated/ebpf_hook_type.h"
+#include "hebpf_version.h"
 // clang-format on
 
 #define MAX_HOOK_TYPE 128    // 最多支持的 hook 类型数量
 #define MAX_PER_HOOK_PROGS 8 // 每个 hook 最多支持的 eBPF 程序数量
 #define MAX_CHAIN_PROGS ((MAX_HOOK_TYPE) * (MAX_PER_HOOK_PROGS))
-#define PATH_BPFFS "/sys/fs/bpf/"
+#define PATH_ROOT_BPFFS "/sys/fs/bpf/"
+#define PATH_BPFFS PATH_ROOT_BPFFS HEBPF_PROJECT
 
 #define MAX_CONFIG_ENTRIES 8 // 配置项数量
 #define CONFIG_IDX_KLOG 0    // 下标 0 日志等级

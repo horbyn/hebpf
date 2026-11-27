@@ -136,6 +136,7 @@ int PinnedProgArray::getServiceFd(std::shared_ptr<ServiceMap> service_map,
   int service_fd = FD_INVALID;
   ASSERT(service_map != nullptr);
 
+  // TODO: service_map 是共享的，有 data race 风险，但目前是同步模型，暂时不会有问题
   auto iter = service_map->find(ServiceKey{hook_key, std::string{name}});
   if (iter != service_map->end()) {
     service_fd = iter->second.instance->getRunningFd(hook_key.hook);

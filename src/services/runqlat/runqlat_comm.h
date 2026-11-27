@@ -1,5 +1,7 @@
 #pragma once
 
+#include "src/ebpf/ebpf_ringbuf.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -10,6 +12,7 @@ extern "C" {
 
 // 通过 ring_buffer 从内核态发送到用户态的事件
 struct rq_event {
+  ringbuf_comm_hdr_t hdr;
   unsigned int pid;                  // 进程 PID
   unsigned int tgid;                 // 进程 TGID (线程组 ID)
   unsigned int prev_pid;             // 被抢占的进程 PID

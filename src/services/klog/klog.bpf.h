@@ -10,21 +10,28 @@
 
 // clang-format off
 #include "src/ebpf/ebpf_common.h"
+#include "src/ebpf/ebpf_ringbuf.h"
 // clang-format on
 
 #define MAX_ARGS_CNT 10
-#define KLOG_BUFFER_SIZE (256 * 1024) // 256 KB
-#define KLOG_BUFFER_NAME "hebpf_klog"
+
+// 这个值表示单条内核态日志宏 KLOG() 中第二个参数 "格式化字符串" 的长度
+// 因为内核态解析日志时会用到 #pragma unroll 来迭代处理格式化字符串，128 对 BPF verifier 比较友好
+// 另外也考虑到下面 log_event 的长度（不带 msg 数组约 96B），这个结构需要丢到 ringbuf 中，
+// 目前 ringbuf（参考 hebpf_ringbuf）固定 256KB，msg 数组选取 128 约 224B，
+// 表示 ringbuf 这个 MPSC 对象可以放置约 1100 个内核日志
+#define MAX_LOG_MSG 128
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
 struct log_event {
+  ringbuf_comm_hdr_t hdr;      // 公共 ringbuf 首部
   uint16_t level;              // 日志等级
   uint64_t args[MAX_ARGS_CNT]; // 日志参数
   uint16_t msg_len;            // 格式化字符串长度
-  char msg[];                  // 格式化字符串
+  char msg[MAX_LOG_MSG];       // 格式化字符串
 };
 
 #ifdef __cplusplus

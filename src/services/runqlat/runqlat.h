@@ -2,7 +2,6 @@
 
 // clang-format off
 #include <memory>
-#include "src/data/queue_if.h"
 #include "src/ebpf/ebpf_if.h"
 #include "src/ebpf/ringbuffer_if.h"
 #include "src/services/runqlat/runqlat.skel.h"
@@ -22,20 +21,19 @@ public:
   void load() override;
   int getRunningFd(daemon::HookType hook_type) const override;
   nlohmann::json getPrometheusStatus() override;
+  std::shared_ptr<QueueRaw> getQueue() override;
   [[nodiscard]] bool onConfigUpdate(const nlohmann::json &config) override;
 
 private:
   static std::string formatLatencyNs(uint64_t ns);
   static std::string safeComm(const char (&comm)[MAX_PROG_NAME]);
 
-  int onEvent(void *data, size_t data_sz);
   void updateClockOffset();
   std::string formatBeijingTime(uint64_t monotonic_ns) const;
   std::string formatMonotonicSec(uint64_t monotonic_ns) const;
 
-  std::unique_ptr<ebpf::RingbufferIf> ringbuff_;
   uint64_t clock_offset_ns_;
-  std::unique_ptr<QueueIf<rq_event>> records_;
+  std::shared_ptr<QueueIf<rq_event>> records_;
 };
 
 } // namespace runqlat

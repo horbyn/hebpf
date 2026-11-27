@@ -2,17 +2,28 @@
 
 // clang-format off
 #include "lockfree_queue.h"
+#include "src/common/exception.h"
 // clang-format on
 
 namespace hebpf {
 
 template <typename T>
-LockfreeQueue<T>::LockfreeQueue(size_t capacity)
-    : capacity_(capacity), buffer_(std::make_unique<Slot[]>(capacity)) {
+LockfreeQueue<T>::LockfreeQueue(size_t capacity, uint32_t event_type)
+    : capacity_(capacity), buffer_(std::make_unique<Slot[]>(capacity)), event_type_{event_type} {
   // 初始化每个槽位的序列号（等于其索引）
   for (size_t i = 0; i < capacity_; ++i) {
     buffer_[i].sequence.store(i, std::memory_order_relaxed);
   }
+}
+
+template <typename T>
+uint32_t LockfreeQueue<T>::getType() const noexcept {
+  return event_type_;
+}
+
+template <typename T>
+bool LockfreeQueue<T>::pushBytes([[maybe_unused]] const void *data, [[maybe_unused]] size_t size) {
+  throw EXCEPT("not implemented");
 }
 
 /**

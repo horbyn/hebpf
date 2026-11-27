@@ -3,6 +3,7 @@
 // clang-format off
 #include <atomic>
 #include "boost/lockfree/queue.hpp"
+#include "src/ebpf/ebpf_ringbuf.h"
 #include "queue_if.h"
 // clang-format on
 
@@ -19,8 +20,10 @@ class LockfreeQueueBoost : public QueueIf<T> {
                 "T must be trivially copyable or a pointer type for boost::lockfree::queue");
 
 public:
-  explicit LockfreeQueueBoost(size_t capacity);
+  explicit LockfreeQueueBoost(size_t capacity, uint32_t event_type = RINGBUFF_NONE);
 
+  uint32_t getType() const noexcept;
+  bool pushBytes(const void *data, size_t size);
   void push(const T &value) override;
   void push(T &&value) override;
   std::optional<T> pop() override;
@@ -34,6 +37,7 @@ public:
 private:
   boost::lockfree::queue<T> queue_;
   std::atomic<bool> stopped_{false};
+  uint32_t event_type_;
 };
 
 } // namespace hebpf

@@ -3,6 +3,7 @@
 // clang-format off
 #include <atomic>
 #include <type_traits>
+#include "src/ebpf/ebpf_ringbuf.h"
 #include "queue_if.h"
 // clang-format on
 
@@ -22,12 +23,13 @@ class LockfreeQueue : public QueueIf<T> {
                 "T must be default constructible for LockfreeQueue");
 
 public:
-  explicit LockfreeQueue(size_t capacity);
-  ~LockfreeQueue() override = default;
+  explicit LockfreeQueue(size_t capacity, uint32_t event_type = RINGBUFF_NONE);
 
   LockfreeQueue(const LockfreeQueue &) = delete;
   LockfreeQueue &operator=(const LockfreeQueue &) = delete;
 
+  uint32_t getType() const noexcept;
+  bool pushBytes(const void *data, size_t size);
   void push(const T &value) override;
   void push(T &&value) override;
   std::optional<T> pop() override;
@@ -53,6 +55,8 @@ private:
 
   template <typename U>
   void assignToSlot(Slot &slot, U &&value);
+
+  uint32_t event_type_;
 };
 
 } // namespace hebpf
