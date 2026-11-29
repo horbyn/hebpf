@@ -58,6 +58,49 @@ function(generate_ebpf_ids)
   endforeach()
 
   list(REMOVE_DUPLICATES HOOK_TYPES)
+
+  # 解析 ebpf_common.h 的 X-Macro HEBPF_PROG_ARRAY_HOOKS
+  file(READ "${CMAKE_SOURCE_DIR}/src/ebpf/ebpf_common.h" _pa_content)
+  string(REPLACE "\\\r\n" ";" _pa_content "${_pa_content}")
+  string(REPLACE "\\\n" ";" _pa_content "${_pa_content}")
+  string(REPLACE "\n" ";" _pa_content "${_pa_content}")
+  string(REPLACE "\r" "" _pa_content "${_pa_content}")
+
+  set(_pa_hooks "")
+  set(_pa_shorts "")
+
+  foreach(_line IN LISTS _pa_content)
+    string(REGEX MATCH "^[ \t]*X\\(([^,]+),[ \t]*([^,]+)\\)" _pa_match "${_line}")
+    if(NOT _pa_match)
+      continue()
+    endif()
+
+    list(APPEND _pa_hooks "${CMAKE_MATCH_1}")
+    list(APPEND _pa_shorts "${CMAKE_MATCH_2}")
+  endforeach()
+
+  list(LENGTH _pa_hooks PA_COUNT)
+  if(PA_COUNT EQUAL 0)
+    message(FATAL_ERROR "No HEBPF_PROG_ARRAY_HOOKS entries found in ebpf_common.h")
+  endif()
+
+  if(NOT "${_pa_hooks}" STREQUAL "${HOOK_TYPES}")
+    message(FATAL_ERROR
+      "HEBPF_PROG_ARRAY_HOOKS order in ebpf_common.h does not match HookType order.\n"
+      "  X-Macro : ${_pa_hooks}\n"
+      "  HookType: ${HOOK_TYPES}")
+  endif()
+
+  set(PA_SHORT_DEFINES "")
+  set(_pa_idx 0)
+  while(_pa_idx LESS PA_COUNT)
+    list(GET _pa_hooks ${_pa_idx} _hook_name)
+    list(GET _pa_shorts ${_pa_idx} _short_name)
+    string(APPEND PA_SHORT_DEFINES "#define HEBPF_PA_SHORT_${_hook_name} ${_short_name}\n")
+    math(EXPR _pa_idx "${_pa_idx} + 1")
+  endwhile()
+
+  # 向 build/generated/ebpf_hook_type.h 创建 hookType 枚举值
   set(ENUM_DEFINES "")
   foreach(hook ${HOOK_TYPES})
     set(ENUM_DEFINES "${ENUM_DEFINES}  ${hook},\n")

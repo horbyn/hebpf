@@ -78,6 +78,7 @@ void ConfigManager::cacheCurrent(const HookMap &hook_map) {
  * @param event 事件对象
  */
 void ConfigManager::onRegionFailure(const event::EventIf &event) {
+  LOG(error, "Region update failed");
   // Region 会返回成功的 HookMap 和 Diff 列表，将成功的部分缓存到私有成员
   cacheCurrent(*(event.getMap()));
 }

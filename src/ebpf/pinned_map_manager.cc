@@ -187,6 +187,8 @@ void PinnedMapManager::onEbpfEvent(const event::EventIf &event) {
 void PinnedMapManager::onEbpfFailureEvent(const event::EventIf &event) {
   ASSERT(pinned_hash_ != nullptr);
 
+  LOG(error, "Ebpf failure event arrived");
+
   auto hook_map_ptr = event.getMap();
   auto &hook_map = *hook_map_ptr;
   if (!pinned_hash_->rollback(hook_map)) {

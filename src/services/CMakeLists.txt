@@ -20,6 +20,7 @@ macro(ebpf_compile source id_map_first_column)
     COMMAND ${CMAKE_COMMAND} -E echo "#include \"generated/ebpf_ids.h\"" > ${TEMP_SOURCE}
     COMMAND ${CMAKE_COMMAND} -E echo "#define THIS_ID EBPF_ID_${id_map_first_column}" >> ${TEMP_SOURCE}
     COMMAND ${CMAKE_COMMAND} -E echo "" >> ${TEMP_SOURCE}
+    COMMAND ${CMAKE_COMMAND} -E echo "#line 1 \"${source}\"" >> ${TEMP_SOURCE}
     COMMAND ${CMAKE_COMMAND} -E cat ${ABS_SOURCE} >> ${TEMP_SOURCE}
     VERBATIM
     DEPENDS ${ABS_SOURCE}
@@ -111,4 +112,6 @@ add_subdirectory(klog)
 add_subdirectory(lb)
 add_subdirectory(runqlat)
 add_subdirectory(scheduler)
+add_subdirectory(tcpconn)
 add_subdirectory(top)
+add_subdirectory(traffic)

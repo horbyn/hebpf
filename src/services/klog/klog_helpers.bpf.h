@@ -16,14 +16,16 @@ extern "C" {
  * @brief 辅助函数：封装内核态日志结构体，发送日志结构体到 ring buffer
  *
  * @param level 日志等级
+ * @param file 文件名
+ * @param line 行号
  * @param msg 格式化参数
  * @param args 格式化参数
  */
-static __always_inline void bpf_log_event_internal(uint16_t level, const char *msg,
-                                                   uint64_t args[MAX_ARGS_CNT]) {
+static __always_inline void bpf_log_event_internal(uint16_t level, const char *file, uint32_t line,
+                                                   const char *msg, uint64_t args[MAX_ARGS_CNT]) {
   uint16_t msg_len = 0;
 #pragma unroll
-  for (int i = 0; i < MAX_LOG_MSG - 1 && msg[i] != NULL; ++i) {
+  for (int i = 0; i < MAX_LOG_MSG - 1 && msg[i]; ++i) {
     ++msg_len;
   }
 
@@ -34,6 +36,23 @@ static __always_inline void bpf_log_event_internal(uint16_t level, const char *m
 
   loge->hdr.type = RINGBUFF_KLOG;
   loge->level = level;
+  loge->line = line;
+
+  uint16_t file_len = 0;
+#pragma unroll
+  for (int i = 0; i < MAX_LOG_FILE - 1 && file[i]; ++i) {
+    ++file_len;
+  }
+  loge->file_len = file_len;
+
+#pragma unroll
+  for (int i = 0; i < MAX_LOG_FILE - 1; ++i) {
+    if (i < file_len) {
+      loge->file[i] = file[i];
+    }
+  }
+  loge->file[file_len] = '\0';
+
   loge->msg_len = msg_len;
 
 #pragma unroll
@@ -63,10 +82,10 @@ static __always_inline void bpf_log_event_internal(uint16_t level, const char *m
  */
 #define KLOG(level, fmt, ...)                                                                      \
   do {                                                                                             \
-    __u32 _key = CONFIG_IDX_KLOG;                                                                  \
-    __u64 *_cfg = bpf_map_lookup_elem(&hebpf_config, &_key);                                       \
-    if (_cfg != NULL && (level >= (__u32) * _cfg) && (level < KLOG_LEVEL_OFF)) {                   \
+    __u32 key = CONFIG_IDX_KLOG;                                                                   \
+    __u64 *cfg = bpf_map_lookup_elem(&hebpf_config, &key);                                         \
+    if (cfg != NULL && (level >= (__u32)(*cfg)) && (level < KLOG_LEVEL_OFF)) {                     \
       uint64_t _args[MAX_ARGS_CNT] = {__VA_OPT__(__VA_ARGS__, ) 0};                                \
-      bpf_log_event_internal(level, fmt, _args);                                                   \
+      bpf_log_event_internal(level, __FILE__, __LINE__, fmt, _args);                               \
     }                                                                                              \
   } while (0)

@@ -8,7 +8,7 @@ namespace hebpf {
 namespace ebpf {
 
 /**
- * @brief 初始化公共 map，若已存在则打开，否则创建并 pin
+ * @brief 初始化每个 HookType 对应的 prog array，若已存在则打开，否则创建并 pin
  * @note 会创建多个 pinned map，只要有一个失败就全部失败
  *
  * @return true 成功，false 失败
@@ -18,9 +18,19 @@ bool PinnedProgArray::init() {
     return true;
   }
 
-  if (!createPinnedInfo(MAP_NAME_PROG_ARRAY, MAX_CHAIN_PROGS)) {
-    return false;
-  }
+#define HEBPF_X_INIT(hook, short_name)                                                             \
+  do {                                                                                             \
+    constexpr size_t index = static_cast<size_t>(daemon::HookType::hook);                          \
+    maps_[index] = std::make_unique<Map>();                                                        \
+    if (maps_[index] == nullptr ||                                                                 \
+        !maps_[index]->createPinnedInfo("hebpf_pa_" #short_name, MAX_CHAIN_PROGS)) {               \
+      return false;                                                                                \
+    }                                                                                              \
+  } while (0);
+
+  HEBPF_PROG_ARRAY_HOOKS(HEBPF_X_INIT)
+
+#undef HEBPF_X_INIT
 
   initialized_.store(true);
   return true;
@@ -34,20 +44,22 @@ bool PinnedProgArray::init() {
 nlohmann::json PinnedProgArray::getDebugStatus() {
   std::vector<EbpfArray> result{};
 
-  auto array_fd = getPinnedFd();
-  ASSERT(array_fd >= 0);
+  for (const auto &map : maps_) {
+    if (map == nullptr) {
+      continue;
+    }
 
-  std::vector<uint32_t> array{};
-  for (__u32 key = 0; key < MAX_CHAIN_PROGS; ++key) {
-    __u32 index{};
-    if (bpf_map_lookup_elem(array_fd, &key, &index) == 0) {
-      if (index != 0) {
+    auto array_fd = map->getPinnedFd();
+    std::vector<uint32_t> array{};
+    for (__u32 key = 0; key < MAX_CHAIN_PROGS; ++key) {
+      __u32 index{};
+      if (bpf_map_lookup_elem(array_fd, &key, &index) == 0 && index != 0) {
         array.push_back(index);
       }
-    }
-  } // end for(array)
+    } // end for(array)
 
-  result.emplace_back(getPinnedPath(), array);
+    result.emplace_back(map->getPinnedPath(), array);
+  }
 
   return result;
 }
@@ -103,25 +115,43 @@ bool PinnedProgArray::updateMap(daemon::HookMap &map, const PinnedHash *hash_obj
 }
 
 /**
- * @brief 获取 map 类型
- *
- * @return bpf_map_type 类型
+ * @brief 初始化，嵌套 Map 不实现
  */
-bpf_map_type PinnedProgArray::getMapType() const { return BPF_MAP_TYPE_PROG_ARRAY; }
+bool PinnedProgArray::Map::init() { return true; }
 
 /**
- * @brief 获取 key 大小
- *
- * @return size_t 大小
+ * @brief 获取调试信息，嵌套 Map 不实现
  */
-size_t PinnedProgArray::getKeySize() const { return sizeof(__u32); }
+nlohmann::json PinnedProgArray::Map::getDebugStatus() { return nlohmann::json::object(); }
 
 /**
- * @brief 获取 value 大小
- *
- * @return size_t 大小
+ * @brief 获取 prog array 的 map 类型
  */
-size_t PinnedProgArray::getValueSize() const { return sizeof(__u32); }
+bpf_map_type PinnedProgArray::Map::getMapType() const { return BPF_MAP_TYPE_PROG_ARRAY; }
+
+/**
+ * @brief 获取 prog array 的 key 大小
+ */
+size_t PinnedProgArray::Map::getKeySize() const { return sizeof(__u32); }
+
+/**
+ * @brief 获取 prog array 的 value 大小
+ */
+size_t PinnedProgArray::Map::getValueSize() const { return sizeof(__u32); }
+
+/**
+ * @brief 根据 hook 类型获取对应的 prog array fd
+ *
+ * @param hook hook 类型
+ * @return int prog array fd，出错返回 FD_INVALID
+ */
+int PinnedProgArray::getArrayFd(daemon::HookType hook) const {
+  const auto index = static_cast<size_t>(HOOK_TYPE_VAL(hook));
+  if (index >= maps_.size() || maps_[index] == nullptr) {
+    return FD_INVALID;
+  }
+  return maps_[index]->getPinnedFd();
+}
 
 /**
  * @brief 获取 eBPF 程序运行时 fd
@@ -171,7 +201,7 @@ bool PinnedProgArray::updateMapElem(const daemon::HookKey &hook_key,
     return false;
   }
 
-  int array_fd = getPinnedFd();
+  int array_fd = getArrayFd(hook_key.hook);
   if (array_fd == FD_INVALID) {
     return false;
   }
@@ -195,12 +225,8 @@ bool PinnedProgArray::updateMapElem(const daemon::HookKey &hook_key,
     return false;
   }
 
-  LOG(info,
-      "Inserted prog '{}' (prog_id {}) at index {}, value (program fd {}) is what the \"bpftool "
-      "prog "
-      "show "
-      "<PROG>\" prog_id is",
-      prog->getName(), prog_id, index, prog_running_fd);
+  LOG(info, "Inserted prog '{}' (prog_id {}) at index {}, value (program fd {})", prog->getName(),
+      prog_id, index, prog_running_fd);
   return true;
 }
 

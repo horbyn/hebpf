@@ -2,9 +2,11 @@
 
 // clang-format off
 #include <bpf/bpf.h>
+#include <array>
 #include <atomic>
 #include <memory>
 #include <string>
+#include <string_view>
 #include "nlohmann/json.hpp"
 #include "src/daemon/configs.hpp"
 #include "src/fd/fd_if.h"
@@ -32,7 +34,15 @@ public:
   void releaseBpffs();
 };
 
-constexpr std::string_view MAP_NAME_PROG_ARRAY{HEBPF_PROJECT "_parray"};
+constexpr std::array<std::string_view, HEBPF_PROG_ARRAY_COUNT> PROG_ARRAY_NAMES{
+#define HEBPF_X_PA_NAME(hook, short_name) "hebpf_pa_" #short_name,
+    HEBPF_PROG_ARRAY_HOOKS(HEBPF_X_PA_NAME)
+#undef HEBPF_X_PA_NAME
+};
+
+static_assert(PROG_ARRAY_NAMES.size() == static_cast<size_t>(daemon::HookType::UNKNOWN),
+              "PROG_ARRAY_NAMES size must match HookType count");
+
 constexpr std::string_view MAP_NAME_ID_TO_INDEX{HEBPF_PROJECT "_idhash"};
 
 /**

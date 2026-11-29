@@ -39,3 +39,6 @@ enum HookType {
 #define HOOK_TYPE_VAL(x) ((unsigned short)(x))
 
 #endif // __cplusplus
+
+@PA_SHORT_DEFINES@
+#define HEBPF_PROG_ARRAY_COUNT @PA_COUNT@

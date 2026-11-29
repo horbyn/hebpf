@@ -21,6 +21,7 @@
 // 目前 ringbuf（参考 hebpf_ringbuf）固定 256KB，msg 数组选取 128 约 224B，
 // 表示 ringbuf 这个 MPSC 对象可以放置约 1100 个内核日志
 #define MAX_LOG_MSG 128
+#define MAX_LOG_FILE 32
 
 #ifdef __cplusplus
 extern "C" {
@@ -32,6 +33,9 @@ struct log_event {
   uint64_t args[MAX_ARGS_CNT]; // 日志参数
   uint16_t msg_len;            // 格式化字符串长度
   char msg[MAX_LOG_MSG];       // 格式化字符串
+  uint32_t line;               // 内核日志调用点行号
+  char file[MAX_LOG_FILE];     // 内核态文件名
+  uint16_t file_len;           // 内核态文件名长度
 };
 
 #ifdef __cplusplus

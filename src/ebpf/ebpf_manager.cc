@@ -402,8 +402,10 @@ bool EbpfManager::registerServiceConfig(const ServiceKey &hook,
   ASSERT(config != nullptr);
 
   auto name = config->getName();
+  auto is_scheduler = daemon::ConfigEbpf::isScheduler(name);
   auto config_path = config->getConfig();
-  if (config_path.empty()) {
+  if (!is_scheduler && config_path.empty()) {
+    // 只有 scheduler 可以不带配置
     LOG(warn, "Configuration \"{}\" has no config path", name);
     return true;
   }
@@ -414,7 +416,8 @@ bool EbpfManager::registerServiceConfig(const ServiceKey &hook,
     return false;
   }
 
-  if (!inotify_mngr->watchConfig(
+  if (!is_scheduler &&
+      !inotify_mngr->watchConfig(
           config_path, inotify::InotifyCb{
                            FUNCTION_LINE, [this, hook](std::string_view name, uint32_t mask) {
                              GLOBAL_LOG(trace, "Config file {} changed, mask is {:#x}", name, mask);
@@ -432,7 +435,9 @@ bool EbpfManager::registerServiceConfig(const ServiceKey &hook,
   }
   iter->second.config->setConfig(config_path);
 
-  LOG(info, "Inotify watch {}", config_path);
+  if (!is_scheduler) {
+    LOG(info, "Inotify watch {}", config_path);
+  }
   return true;
 }
 
@@ -568,6 +573,8 @@ void EbpfManager::onHashEvent(const event::EventIf &event) {
  * @param event 事件对象
  */
 void EbpfManager::onProgArrayFailureEvent(const event::EventIf &event) {
+  LOG(error, "Ebpf program array failure event arrived");
+
   auto map_ptr = event.getMap();
   auto &map = *map_ptr;
   auto diff_ptr = event.getDiff();

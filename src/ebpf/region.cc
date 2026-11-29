@@ -127,6 +127,8 @@ void Region::onConfigEvent(const event::EventIf &event) {
  * @param event 事件
  */
 void Region::onHashFailureEvent(const event::EventIf &event) {
+  LOG(error, "Hash update failure event");
+
   std::shared_ptr<event::EventBusIf> bus{};
   {
     std::lock_guard<std::mutex> lock{mutex_};

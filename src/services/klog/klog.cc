@@ -150,7 +150,7 @@ bool Klog::handle(const log_event &event) {
       break;
     }
 
-    char spec = event.msg[i++];
+    char spec = event.msg[i];
     if (spec == '%') {
       formatted_msg[pos++] = '%'; // 跳过 %
       continue;
@@ -215,12 +215,12 @@ bool Klog::handle(const log_event &event) {
       if (len > 0) {
         pos += len;
       }
-      ++i;
     } else {
       formatted_msg[pos++] = '%';
       formatted_msg[pos++] = spec;
-      ++i;
-    }
+    } // end if-else(解析格式化字符)
+
+    ++i;
   } // end while()
   formatted_msg[pos] = '\0';
 
@@ -228,37 +228,42 @@ bool Klog::handle(const log_event &event) {
 
   std::map<std::string, std::string> extra_labels{};
   std::string level_str{};
+  const auto kernel_file =
+      event.file_len > 0 ? std::string{event.file, event.file_len} : std::string{"kernel"};
+  const spdlog::source_loc loc{kernel_file.c_str(), static_cast<int>(event.line), "ebpf"};
   switch (klevel) {
   case KLOG_LEVEL_TRACE:
-    LOG(trace, "{}", formatted_msg);
+    LOGAT(trace, loc, "{}", formatted_msg);
     level_str = "trace";
     break;
   case KLOG_LEVEL_DEBUG:
-    LOG(debug, "{}", formatted_msg);
+    LOGAT(debug, loc, "{}", formatted_msg);
     level_str = "debug";
     break;
   case KLOG_LEVEL_INFO:
-    LOG(info, "{}", formatted_msg);
+    LOGAT(info, loc, "{}", formatted_msg);
     level_str = "info";
     break;
   case KLOG_LEVEL_WARN:
-    LOG(warn, "{}", formatted_msg);
+    LOGAT(warn, loc, "{}", formatted_msg);
     level_str = "warn";
     break;
   case KLOG_LEVEL_ERROR:
-    LOG(error, "{}", formatted_msg);
+    LOGAT(error, loc, "{}", formatted_msg);
     level_str = "error";
     break;
   case KLOG_LEVEL_CRITICAL:
-    LOG(critical, "{}", formatted_msg);
+    LOGAT(critical, loc, "{}", formatted_msg);
     level_str = "critical";
     break;
   default:
-    LOG(off, "{}", formatted_msg);
+    LOGAT(off, loc, "{}", formatted_msg);
     level_str = "unknown";
     break;
   }
   extra_labels["level"] = level_str;
+  extra_labels["file"] = kernel_file;
+  extra_labels["line"] = std::to_string(event.line);
 
   std::shared_ptr<loki::LokiClientIf> client{};
   {

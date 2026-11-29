@@ -11,13 +11,19 @@
 #endif
 
 // 内核态程序数组，用于尾调用
-struct {
-  __uint(type, BPF_MAP_TYPE_PROG_ARRAY);
-  __uint(max_entries, MAX_CHAIN_PROGS);
-  __type(key, __u32);
-  __type(value, __u32);
-  __uint(pinning, LIBBPF_PIN_BY_NAME);
-} hebpf_parray SEC(".maps");
+// 每个 HookType 一个 prog array，由 X-Macro 实现
+#define HEBPF_X_DEFINE_PROG_ARRAY(hook, short_name)                                                \
+  struct {                                                                                         \
+    __uint(type, BPF_MAP_TYPE_PROG_ARRAY);                                                         \
+    __uint(max_entries, MAX_CHAIN_PROGS);                                                          \
+    __type(key, __u32);                                                                            \
+    __type(value, __u32);                                                                          \
+    __uint(pinning, LIBBPF_PIN_BY_NAME);                                                           \
+  } HEBPF_PP_CAT2(hebpf_pa_, short_name) SEC(".maps");
+
+HEBPF_PROG_ARRAY_HOOKS(HEBPF_X_DEFINE_PROG_ARRAY)
+
+#undef HEBPF_X_DEFINE_PROG_ARRAY
 
 // 内核态哈希表，运行时标识映射程序数组下标
 struct {
@@ -43,7 +49,7 @@ struct {
     if (idx) {                                                                                     \
       __u32 next = *idx + 1;                                                                       \
       if (next < MAX_CHAIN_PROGS) {                                                                \
-        bpf_tail_call(ctx, &hebpf_parray, next);                                                   \
+        bpf_tail_call(ctx, &HEBPF_PROG_ARRAY(hook), next);                                         \
       }                                                                                            \
     }                                                                                              \
   } while (0)

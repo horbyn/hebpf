@@ -13,3 +13,5 @@ SCHEDULER_Sched 10 Sched_Switch,Sched_Wakeup,Sched_Wakeup_New
 TOP_Sched_Switch 11 Sched_Switch
 IOTRACE_Block 12 Block_Bio_Queue,Block_Io_Start,Block_Rq_Issue,Block_Rq_Complete
 SCHEDULER_Block 13 Block_Bio_Queue,Block_Io_Start,Block_Rq_Issue,Block_Rq_Complete
+TRAFFIC_TC 14 TC
+TCPCONN_TC 15 TC

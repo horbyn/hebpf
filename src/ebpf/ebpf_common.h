@@ -29,3 +29,29 @@
 #define CHAIN_KEY(hook_type, other_id, prog_id)                                                    \
   (((unsigned long long int)((HOOK_TYPE_VAL(hook_type)) & 0xFFFF) << 48) |                         \
    ((unsigned long long int)((other_id) & 0xFFFF) << 32) | ((unsigned int)(prog_id)))
+
+/**
+ * @brief 每个 HookType 对应一个独立的 prog array
+ *
+ * @note X(hook_type, short_name)
+ * @note   hook_type  : 必须与 generated/ebpf_hook_type.h 中的枚举名一致
+ * @note   short_name : 用于拼出 pinned map 名 hebpf_pa_<short_name>
+ *
+ * @note 顺序必须与 ebpf_id.map 展开出的 HookType 枚举顺序一致，CMake 会校验
+ */
+#define HEBPF_PROG_ARRAY_HOOKS(X)                                                                  \
+  X(KProbe, kp)                                                                                    \
+  X(TC, tc)                                                                                        \
+  X(XDP_Generic, xdp)                                                                              \
+  X(Sched_Switch, ss)                                                                              \
+  X(Sched_Wakeup, sw)                                                                              \
+  X(Sched_Wakeup_New, swn)                                                                         \
+  X(Block_Bio_Queue, bq)                                                                           \
+  X(Block_Io_Start, bi)                                                                            \
+  X(Block_Rq_Issue, br)                                                                            \
+  X(Block_Rq_Complete, bc)
+
+#define HEBPF_PP_CAT(a, b) a##b
+#define HEBPF_PP_CAT2(a, b) HEBPF_PP_CAT(a, b)
+
+#define HEBPF_PROG_ARRAY(hook) HEBPF_PP_CAT2(hebpf_pa_, HEBPF_PA_SHORT_##hook)

@@ -94,11 +94,18 @@ public:
       LOGGER->log(::spdlog::source_loc{__FILE__, __LINE__, __func__}, LEVEL(LEV), __VA_ARGS__);    \
     }                                                                                              \
   } while (0)
+#define LOG_AT(LOGGER, LEV, LOC, ...)                                                              \
+  do {                                                                                             \
+    if (static_cast<uint32_t>(log::Level::LEV) >= static_cast<uint32_t>(getLevel())) {             \
+      LOGGER->log(LOC, LEVEL(LEV), ##__VA_ARGS__);                                                 \
+    }                                                                                              \
+  } while (0)
 
 // TODO: 有没有可能将两个日志宏统一起来？
 
 #define GLOBAL_LOG(LEV, ...) GLOBAL_LOG_TO(LOGGER(), LEV, ##__VA_ARGS__)
 #define LOG(LEV, ...) LOG_TO(MODULE_LOGGER(), LEV, ##__VA_ARGS__)
+#define LOGAT(LEV, LOC, ...) LOG_AT(MODULE_LOGGER(), LEV, LOC, ##__VA_ARGS__)
 
 } // namespace hebpf
 
