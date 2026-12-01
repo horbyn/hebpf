@@ -102,7 +102,9 @@ void ConfigWatcher::startWatching(std::string_view config) {
   if (!inotify_mngr->watchConfig(
           config_path_,
           inotify::InotifyCb{FUNCTION_LINE, [this](std::string_view name, uint32_t mask) {
-                               if (config_path_.find(name) != std::string::npos) {
+                               // 配置路径可能写法不同（相对/绝对、带 ./ 前缀），归一化后再比较
+                               if (std::filesystem::path{name}.lexically_normal() ==
+                                   std::filesystem::path{config_path_}.lexically_normal()) {
                                  GLOBAL_LOG(trace, "Config file {} changed, mask is {:#x}", name,
                                             mask);
                                  loadConfig();
@@ -145,7 +147,9 @@ void ConfigWatcher::loadConfig() {
  *
  */
 void ConfigWatcher::clear() {
-  ASSERT(inotify_mngr_.lock());
+  if (config_path_.empty()) {
+    return;
+  }
 
   try {
     std::shared_ptr<inotify::InotifyManagerIf> inotify_mngr{};

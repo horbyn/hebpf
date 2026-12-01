@@ -71,11 +71,14 @@ echo "✅ 成功打包: $RELEASE_DIR/$CORE_NAME.tar.gz"
 echo "===== 开始打包 eBPF 程序 ====="
 
 declare -a EBPF_COMPONENTS=(
-  "src/services/top/libhebpf_top_sched_switch.so:hebpf-top"
+  "src/services/acl/libhebpf_acl_tc.so:hebpf-acl-tc"
+  "src/services/acl/libhebpf_acl_xdp_generic.so:hebpf-acl-xdp"
+  "src/services/iotrace/libhebpf_iotrace_block.so:hebpf-iotrace"
   "src/services/lb/libhebpf_lb_xdp_generic.so:hebpf-lb"
   "src/services/runqlat/libhebpf_runqlat_sched.so:hebpf-runqlat"
-  "src/services/acl/libhebpf_acl_xdp_generic.so:hebpf-acl-xdp"
-  "src/services/acl/libhebpf_acl_tc.so:hebpf-acl-tc"
+  "src/services/tcpconn/libhebpf_tcpconn_tc.so:hebpf-tcpconn-tc"
+  "src/services/top/libhebpf_top_sched_switch.so:hebpf-top"
+  "src/services/traffic/libhebpf_traffic_tc.so:hebpf-traffic-tc"
 )
 
 for COMP in "${EBPF_COMPONENTS[@]}"; do

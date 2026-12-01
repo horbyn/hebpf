@@ -7,6 +7,7 @@
 #include <string>
 #include <thread>
 #include "daemon_if.h"
+#include "src/collector/host_meminfo.h"
 #include "src/data/queue_if.h"
 #include "src/ebpf/ebpf_manager.h"
 #include "src/ebpf/pinned_map_manager.h"
@@ -43,12 +44,14 @@ public:
 
 private:
   void produceLoop() noexcept;
+  void publish(const nlohmann::json &status);
 
   std::atomic<bool> running_;
   std::unique_ptr<ConfigManager> conf_mngr_;            // 对象内部已考虑线程安全, 不需要外部加锁
   std::unique_ptr<ebpf::Region> region_;                // 对象内部已考虑线程安全, 不需要外部加锁
   std::unique_ptr<ebpf::EbpfManager> ebpf_mngr_;        // 对象内部已考虑线程安全, 不需要外部加锁
   std::unique_ptr<ebpf::PinnedMapManager> pinned_mngr_; // 直接操作 eBPF map
+  std::unique_ptr<collector::HostMeminfo> meminfo_;     // 纯用户态采集, 不依赖 eBPF
 
   std::mutex mutex_;
   std::shared_ptr<QueueDaemonMonitor> status_queue_;

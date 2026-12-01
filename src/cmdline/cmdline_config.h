@@ -13,6 +13,7 @@ class CmdlineConfig final {
 public:
   bool help_{false};
   daemon::Configs config_{};
+  std::string config_path_{};
   bool gen_empty_{false};
   std::string log_{log::LOGFILE_DEFAULT};
   log::Level loglevel_{log::LOGLEVEL_DEFAULT};

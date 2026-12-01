@@ -51,8 +51,8 @@ void generateEmptyConfigFile() {
 
   out << YAML::Key << daemon::CONFIGS_DEBUG_SERVER << YAML::Value << YAML::BeginMap;
   out << YAML::Key << daemon::CONFIGS_ENABLED << YAML::Value << config.getDebugServerEnabled();
-  out << YAML::Key << daemon::CONFIGS_PROM_LISTEN << YAML::Value << config.getDebugServerAddr();
-  out << YAML::Key << daemon::CONFIGS_PROM_LISTEN << YAML::Value << config.getDebugServerPort();
+  out << YAML::Key << daemon::CONFIGS_DBGSERV_ADDR << YAML::Value << config.getDebugServerAddr();
+  out << YAML::Key << daemon::CONFIGS_DBGSERV_PORT << YAML::Value << config.getDebugServerPort();
   out << YAML::EndMap;
 
   out << YAML::Key << daemon::CONFIGS_LOKI << YAML::Value << YAML::BeginMap;
@@ -194,7 +194,7 @@ int main(int argc, char **argv) {
     klog->start();
     watcher->attach(klog);
 
-    watcher->startWatching(daemon::CONFIGS_DEFAULT); // 开始初始化配置并启动 eBPF 程序
+    watcher->startWatching(cmd_config.config_path_); // 开始初始化配置并启动 eBPF 程序
     daemon->setStatusQueue(queue);
     daemon->run();
 

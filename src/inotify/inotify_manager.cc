@@ -26,8 +26,9 @@ InotifyManager::InotifyManager(std::unique_ptr<InotifyIf> inotify) : inotify_{st
  * @return false 监控失败
  */
 bool InotifyManager::watchConfig(std::string_view path, InotifyCb on_change) {
-  std::string path_str{path};
-  auto watch_path_is_parent = getParentDir(path);
+  // 将相对/绝对、./ 前缀等路径统一起来
+  std::string path_str{std::filesystem::path{path}.lexically_normal().string()};
+  auto watch_path_is_parent = getParentDir(path_str);
   auto [map_iter, vec_iter] = findWatchInfo(watch_path_is_parent, path_str);
   if (map_iter != map_.end() && vec_iter != map_iter->second.end()) {
     LOG(warn, "Path already watched: {}", path);
@@ -63,8 +64,8 @@ bool InotifyManager::watchConfig(std::string_view path, InotifyCb on_change) {
  * @return false 停止失败
  */
 bool InotifyManager::goodbyeConfig(std::string_view path) {
-  std::string path_str{path};
-  auto watch_path_is_parent = getParentDir(path);
+  std::string path_str{std::filesystem::path{path}.lexically_normal().string()};
+  auto watch_path_is_parent = getParentDir(path_str);
 
   auto [map_iter, vec_iter] = findWatchInfo(watch_path_is_parent, path_str);
   if (map_iter == map_.end() || vec_iter == map_iter->second.end()) {
@@ -172,7 +173,9 @@ InotifyManager::findWatchInfo(std::string_view parent_dir, std::string_view path
  * @return std::string 上一层目录
  */
 std::string InotifyManager::getParentDir(std::string_view path) {
-  ASSERT(!path.empty());
+  if (path.empty()) {
+    return ".";
+  }
 
   namespace fs = std::filesystem;
   fs::path p{path};

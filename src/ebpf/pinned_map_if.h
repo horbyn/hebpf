@@ -20,7 +20,7 @@ namespace ebpf {
 
 /**
  * @brief pinned eBPF map 管理接口
- * @note 负责 pinned 目录的创建与释放
+ * @note 负责 pinned 目录的创建、释放与清理
  */
 class PinnedMapIf : public log::Loggable<log::Id::ebpf> {
 public:
@@ -32,6 +32,8 @@ public:
 
   void ensureBpffsMounted();
   void releaseBpffs();
+
+  static void cleanupPinnedMaps();
 };
 
 constexpr std::array<std::string_view, HEBPF_PROG_ARRAY_COUNT> PROG_ARRAY_NAMES{
@@ -46,7 +48,7 @@ static_assert(PROG_ARRAY_NAMES.size() == static_cast<size_t>(daemon::HookType::U
 constexpr std::string_view MAP_NAME_ID_TO_INDEX{HEBPF_PROJECT "_idhash"};
 
 /**
- * @brief 负责 pinned map 的创建与释放
+ * @brief 负责 pinned map 的打开与关闭
  *
  */
 class PinnedMapBase : public PinnedMapIf {

@@ -1,0 +1,5 @@
+- targets:
+    - 'hebpf:8080'
+  labels:
+    node: ebpfc
+    env: dev

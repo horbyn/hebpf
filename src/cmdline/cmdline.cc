@@ -24,6 +24,7 @@ std::pair<CmdlineConfig, bool> Cmdline::parse(int argc, char **argv) {
     if (config_path_.empty()) {
       config_path_ = std::string{daemon::CONFIGS_DEFAULT};
     }
+    config_.config_path_ = config_path_;
     config_.config_ = daemon::Configs::loadFromConfig(config_path_);
 
     auto level_opt = stringEnum<log::Level>(loglevel_str_);

@@ -24,9 +24,12 @@ static std::atomic<bool> g_stdout{false};
  * @param level 日志等级
  */
 void LogConfig::setLevel(Level level) {
-  {
-    std::lock_guard<std::mutex> lock(g_mutex);
-    g_level = level;
+  std::lock_guard<std::mutex> lock(g_mutex);
+  g_level = level;
+
+  // 同步刷新，避免在 logger 创建之后设置的等级对它们不生效
+  for (auto &kv : g_map) {
+    kv.second->set_level(static_cast<spdlog::level::level_enum>(level));
   }
 }
 

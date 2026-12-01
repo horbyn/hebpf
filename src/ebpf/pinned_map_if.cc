@@ -1,10 +1,14 @@
 // clang-format off
 #include "pinned_map_if.h"
 #include <bpf/bpf.h>
+#include <dirent.h>
 #include <sys/mount.h>
 #include <sys/stat.h>
 #include <sys/statfs.h>
+#include <unistd.h>
 #include <atomic>
+#include <cerrno>
+#include <cstring>
 #include <mutex>
 #include "src/common/assert.h"
 #include "src/common/exception.h"
@@ -25,7 +29,10 @@ static std::atomic<bool> g_mounted_by_us{false};
 
 PinnedMapIf::PinnedMapIf() { ensureBpffsMounted(); }
 
-PinnedMapIf::~PinnedMapIf() { releaseBpffs(); }
+PinnedMapIf::~PinnedMapIf() {
+  releaseBpffs();
+  cleanupPinnedMaps();
+}
 
 /**
  * @brief 确保 BPF 文件系统已挂载（引用计数）
@@ -75,6 +82,49 @@ void PinnedMapIf::releaseBpffs() {
       LOG(info, "Unmounted bpffs at {}", PATH_ROOT_BPFFS);
       g_mounted_by_us.store(false);
     }
+  }
+}
+
+/**
+ * @brief 清理 PATH_BPFFS 下的所有 pinned map
+ *
+ * @note hebpf 仅支持单实例运行，PATH_BPFFS 目录由 hebpf 独占
+ * @note 进程退出时其中所有 pinned map 都属于当前进程，因此直接整体清理
+ * @note 仅当最后一个实例析构时才执行
+ */
+void PinnedMapIf::cleanupPinnedMaps() {
+  if (g_mount_refcnt.load() > 0) {
+    return; // 仍有实例在使用 pin
+  }
+
+  DIR *dir = opendir(PATH_BPFFS);
+  if (dir == nullptr) {
+    return; // 目录不存在，例如 bpffs 已随 umount 消失
+  }
+
+  int removed = 0;
+  while (const auto *entry = readdir(dir)) {
+    if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0) {
+      continue;
+    }
+
+    auto path = std::string{PATH_BPFFS} + "/" + entry->d_name;
+    if (unlink(path.c_str()) != 0) {
+      if (errno != ENOENT) {
+        GLOBAL_LOG(warn, "Failed to unpin {}: {}", path, strerror(errno));
+      }
+      continue;
+    }
+    ++removed;
+  }
+  closedir(dir);
+
+  if (removed > 0) {
+    GLOBAL_LOG(info, "Cleaned {} pinned maps from {}", removed, PATH_BPFFS);
+  }
+
+  if (rmdir(PATH_BPFFS) != 0 && errno != ENOENT && errno != ENOTEMPTY) {
+    GLOBAL_LOG(warn, "Failed to remove {}: {}", PATH_BPFFS, strerror(errno));
   }
 }
 

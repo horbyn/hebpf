@@ -13,18 +13,19 @@ namespace hebpf {
 namespace ebpf {
 
 template <typename T>
-EbpfSkelIf<T>::EbpfSkelIf(std::unique_ptr<T> skel) : skel_{std::move(skel)} {}
+EbpfSkelIf<T>::EbpfSkelIf(std::unique_ptr<T> skel)
+    : skel_{std::move(skel)}, type_{daemon::HookType::UNKNOWN} {}
 
 template <typename T>
 EbpfSkelIf<T>::EbpfSkelIf(EbpfSkelIf &&other) noexcept
-    : skel_{std::move(other.skel_)}, io_ctx_{std::move(other.io_ctx_)},
-      type_{daemon::HookType::UNKNOWN} {}
+    : skel_{std::move(other.skel_)}, io_ctx_{std::move(other.io_ctx_)}, type_{other.type_} {}
 
 template <typename T>
 EbpfSkelIf<T> &EbpfSkelIf<T>::operator=(EbpfSkelIf &&other) noexcept {
   if (this != &other) {
     skel_ = std::move(other.skel_);
     io_ctx_ = std::move(other.io_ctx_);
+    type_ = other.type_;
   }
   return *this;
 }

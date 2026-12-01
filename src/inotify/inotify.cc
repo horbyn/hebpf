@@ -1,6 +1,9 @@
 // clang-format off
 #include "inotify.h"
 #include <sys/inotify.h>
+#include <filesystem>
+#include <mutex>
+#include <string>
 #include "src/common/assert.h"
 #include "inotify_fd.h"
 // clang-format on
@@ -30,6 +33,11 @@ int Inotify::addWatch(std::string_view path, uint32_t mask) {
     LOG(warn, "Failed to add watch for {}: {}", path, strerror(errno));
     return FD_INVALID;
   }
+  {
+    // 记录 watch 描述符与目录的对应关系，事件到达时用它还原完整路径
+    std::lock_guard<std::mutex> lock{mutex_};
+    watch_dirs_[wd] = path_str;
+  }
   LOG(trace, "Added watch: {} (wd={})", path, wd);
   return wd;
 }
@@ -48,6 +56,7 @@ bool Inotify::removeWatch(int watch_fd) {
     LOG(warn, "Failed to remove watch for {}: {}", watch_fd, strerror(errno));
     return false;
   }
+  forgetWatch(watch_fd);
   LOG(trace, "Removed watch: {}", watch_fd);
   return true;
 }
@@ -70,14 +79,46 @@ void Inotify::processInotify(const char *buffer, size_t length) {
 
   const char *ptr = buffer;
   const char *end = ptr + length;
-  const struct inotify_event *event{};
   while (ptr < end) {
-    event = reinterpret_cast<const struct inotify_event *>(ptr);
-    if (event->len > 0) {
-      cb_(event->name, event->mask);
+    const auto *event = reinterpret_cast<const struct inotify_event *>(ptr);
+    if ((event->mask & IN_IGNORED) != 0) {
+      // 被监控目录已删除，内核自动移除了该 watch
+      forgetWatch(event->wd);
+    } else if (event->len > 0) {
+      cb_(resolvePath(event->wd, event->name), event->mask);
     }
     ptr += sizeof(struct inotify_event) + event->len;
   }
+}
+
+/**
+ * @brief 由 watch 描述符和事件名还原完整路径
+ *
+ * @param wd watch 描述符
+ * @param name 事件名（只有文件名部分）
+ * @return std::string 完整路径，未知 wd 时原样返回事件名
+ */
+std::string Inotify::resolvePath(int wd, std::string_view name) {
+  std::lock_guard<std::mutex> lock{mutex_};
+
+  auto iter = watch_dirs_.find(wd);
+  if (iter == watch_dirs_.end()) {
+    return std::string{name};
+  }
+
+  // 事件名不含目录，需要与 watch 对应的目录拼接后做词法归一化，
+  // 例如 "." + "hebpf.yaml" 归一化为 "hebpf.yaml"，与配置路径的写法保持一致
+  return (std::filesystem::path{iter->second} / std::string{name}).lexically_normal().string();
+}
+
+/**
+ * @brief 忘记一个已被内核移除的 watch
+ *
+ * @param wd watch 描述符
+ */
+void Inotify::forgetWatch(int wd) {
+  std::lock_guard<std::mutex> lock{mutex_};
+  watch_dirs_.erase(wd);
 }
 
 /**

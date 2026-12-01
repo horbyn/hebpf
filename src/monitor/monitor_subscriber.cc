@@ -141,15 +141,12 @@ void MonitorSubscriber::consumeLoop() noexcept {
         switch (type) {
         case MetricType::COUNTER:
           mon->incrementCounter(serv_name, event.getLabels(), event.getValue());
-          GLOBAL_LOG(debug, "Service {} commit {} metrics", serv_name, enumName(type));
           break;
         case MetricType::GAUGE:
           mon->setGauge(serv_name, event.getLabels(), event.getValue());
-          GLOBAL_LOG(debug, "Service {} commit {} metrics", serv_name, enumName(type));
           break;
         case MetricType::HISTOGRAM:
           mon->observeHistogram(serv_name, event.getLabels(), event.getValue(), event.getBuckets());
-          GLOBAL_LOG(debug, "Service {} commit {} metrics", serv_name, enumName(type));
           break;
         default:
           GLOBAL_LOG(warn, "Unknown metric type for metric '{}'", serv_name);

@@ -17,7 +17,8 @@ Daemon::Daemon(std::unique_ptr<ConfigManager> conf_mngr, std::unique_ptr<ebpf::R
                std::unique_ptr<ebpf::EbpfManager> ebpf_mngr,
                std::unique_ptr<ebpf::PinnedMapManager> pinned_mngr)
     : running_{false}, conf_mngr_{std::move(conf_mngr)}, region_{std::move(region)},
-      ebpf_mngr_{std::move(ebpf_mngr)}, pinned_mngr_{std::move(pinned_mngr)} {}
+      ebpf_mngr_{std::move(ebpf_mngr)}, pinned_mngr_{std::move(pinned_mngr)},
+      meminfo_{std::make_unique<collector::HostMeminfo>()} {}
 
 /**
  * @brief 运行 deamon
@@ -126,38 +127,53 @@ void Daemon::update(const Configs &config) {
 void Daemon::setStatusQueue(std::shared_ptr<QueueDaemonMonitor> queue) { status_queue_ = queue; }
 
 /**
+ * @brief 将一份指标推入监控队列
+ *
+ * @note 队列满时直接丢弃，不阻塞生产线程
+ * @param status 指标 JSON 对象
+ */
+void Daemon::publish(const nlohmann::json &status) {
+  if (!status.contains(JKEY_METRICS_METRICS) || status.at(JKEY_METRICS_METRICS).empty()) {
+    return;
+  }
+
+  std::shared_ptr<QueueDaemonMonitor> queue{};
+  {
+    std::lock_guard<std::mutex> lock{queue_mutex_};
+    queue = status_queue_;
+  }
+  if (queue != nullptr && !queue->full()) {
+    queue->push(status);
+  }
+}
+
+/**
  * @brief Daemon 生产者事件循环
  *
  */
 void Daemon::produceLoop() noexcept {
   constexpr int sleep_time_sec = 1;
 
-  try {
-    while (running_.load()) {
+  while (running_.load()) {
+    try {
       if (ebpf_mngr_ != nullptr) {
         auto status = ebpf_mngr_->getPrometheusStatus();
         for (const auto &stat : status) {
-          if (!stat.contains(JKEY_METRICS_METRICS) || stat.at(JKEY_METRICS_METRICS).empty()) {
-            continue;
-          }
-          std::shared_ptr<QueueDaemonMonitor> queue{};
-          {
-            std::lock_guard<std::mutex> lock{queue_mutex_};
-            queue = status_queue_;
-          }
-          if (queue != nullptr && !queue->full()) {
-            queue->push(stat);
-          }
-        } // end for()
-      } // end if(ebpf_mngr_ != nullptr)
+          publish(stat);
+        }
+      }
 
-      std::this_thread::sleep_for(std::chrono::seconds(sleep_time_sec));
-    } // end while()
-  } catch (const except::Exception &exc) {
-    LOG(error, "Daemon productor dropped: {}\nDaemon stackframe:\n{}", exc.what(),
-        exc.stackFrame());
-  } catch (const std::exception &exc) {
-    LOG(error, "Daemon productor dropped: {}", exc.what());
+      if (meminfo_ != nullptr) {
+        publish(nlohmann::json(meminfo_->collect()));
+      }
+    } catch (const except::Exception &exc) {
+      LOG(error, "Daemon collect iteration dropped: {}\nDaemon stackframe:\n{}", exc.what(),
+          exc.stackFrame());
+    } catch (const std::exception &exc) {
+      LOG(error, "Daemon collect iteration dropped: {}", exc.what());
+    }
+
+    std::this_thread::sleep_for(std::chrono::seconds(sleep_time_sec));
   }
 }
 

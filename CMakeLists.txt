@@ -307,6 +307,7 @@ add_subdirectory(src)
 add_library(${PROJECT_NAME}_core INTERFACE)
 target_link_libraries(${PROJECT_NAME}_core INTERFACE
   cmdline
+  collector
   common
   daemon
   debug_server

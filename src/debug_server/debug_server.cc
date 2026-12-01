@@ -71,6 +71,7 @@ bool DebugServer::start(std::string_view address, uint16_t port) {
   }
 
   doAccept();
+  running_.store(true);
   LOG(info, "Debug server listening on {}:{}", address_, port_);
   return true;
 }
