@@ -1,0 +1,137 @@
+name: release
+
+on:
+  push:
+    tags: ['v*'] # TODO: 格式应为 vx.y.z-alpha.x
+  # 允许在网页上手动点 "Run workflow" 触发
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '发布标签，例如 v0.1.0-alpha.1'
+        required: true
+
+permissions:
+  contents: write # 设置 GITHUB_TOKEN 可写（用来 release）
+
+jobs:
+  build:
+    name: build-${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      # x86 跑挂了不要取消 arm 的构建
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-22.04
+            arch: x86_64
+          - runner: ubuntu-22.04-arm
+            arch: aarch64
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # pack.sh 依赖 git tag 给产物命名，浅克隆可能看不到 tag
+          fetch-depth: 0
+
+      - name: 记录构建环境
+        run: uname -r && ldd --version | head -1
+
+      - name: 安装构建依赖
+        run: bash deploy/deps.sh
+
+      - name: 缓存第三方依赖
+        uses: actions/cache@v4
+        with:
+          path: |
+            deps
+            build/deps
+          key: deps-${{ runner.arch }}-${{ hashFiles('CMakeLists.txt') }}
+
+      - name: 配置
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: 编译
+        run: cmake --build build -j"$(getconf _NPROCESSORS_ONLN)"
+
+      - name: 校验产物 ABI 满足最低内核版本要求
+        run: |
+          MAX=$(readelf --version-info build/hebpf | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -1)
+          echo "最高 glibc 需求: ${MAX}"
+          printf '%s\n' "$MAX" GLIBC_2.35 | sort -V | tail -1 | grep -qx GLIBC_2.35 \
+            || { echo "产物 ABI 不满足内核最低版本要求"; exit 1; }
+
+      - name: 打包
+        run: bash scripts/pack.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packages-${{ matrix.arch }}
+          path: packages/*.tar.gz
+          if-no-files-found: error
+
+  release:
+    name: publish
+    needs: build
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: 生成 Release 说明
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}"
+
+          # 手动触发时 tag 可能只存在于输入框，退回用当前 commit 作为对比终点
+          if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null 2>&1; then
+            HEAD_REF="${TAG}"
+          else
+            HEAD_REF="${GITHUB_SHA}"
+          fi
+          PREV="$(git describe --tags --abbrev=0 "${HEAD_REF}^" 2>/dev/null || true)"
+
+          {
+            echo "## 构建产物"
+            echo ""
+            echo "| 文件 | MD5 |"
+            echo "| --- | --- |"
+            for f in dist/*.tar.gz; do
+              name="$(basename "$f")"
+              sum="$(md5sum "$f" | awk '{print $1}')"
+              echo "| \`${name}\` | \`${sum}\` |"
+            done
+
+            echo ""
+            echo "## 变更内容"
+            echo ""
+            if [ -n "${PREV}" ]; then
+              echo "\`${PREV}\` → \`${TAG}\`"
+              echo ""
+              gh api "repos/${GITHUB_REPOSITORY}/compare/${PREV}...${HEAD_REF}" \
+                --jq '.commits[]
+                      | select(.parents | length == 1)
+                      | "- \(.commit.message | split("\n")[0]) (\(.sha[0:7]))"' \
+                || echo "（变更列表获取失败）"
+            else
+              echo "首次发布，无历史版本可对比。"
+            fi
+          } > release-notes.md
+          cat release-notes.md
+
+      - name: 创建或更新 Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --notes-file release-notes.md
+          else
+            gh release create "$TAG" --title "$TAG" --notes-file release-notes.md
+          fi
+          gh release upload "$TAG" dist/*.tar.gz --clobber

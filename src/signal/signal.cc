@@ -3,6 +3,7 @@
 #include <sys/eventfd.h>
 #include <unistd.h>
 #include <csignal>
+#include <cstring>
 #include "src/common/assert.h"
 #include "src/common/stack_frame.h"
 #include "src/fd/fd.h"
@@ -10,6 +11,22 @@
 
 namespace hebpf {
 namespace signal {
+
+namespace {
+
+/**
+ * @brief 写文件描述符并忽略返回值
+ *
+ * @param fd 文件描述符
+ * @param data 数据
+ * @param len 数据长度
+ */
+void writeIgnoreResult(int fd, const void *data, size_t len) {
+  ssize_t ret = ::write(fd, data, len);
+  (void)ret;
+}
+
+} // namespace
 
 /**
  * @brief 获取信号单例
@@ -61,7 +78,7 @@ void Signal::triggerStop() {
   stop_.store(true);
 
   uint64_t val = 1;
-  write(stop_fd_->fd(), &val, sizeof(val));
+  writeIgnoreResult(stop_fd_->fd(), &val, sizeof(val));
 }
 
 /**
@@ -87,9 +104,9 @@ void Signal::commonSignalHandler(int sig) {
   }
 
   const char *prefix = "\tCaught signal: ";
-  ::write(STDERR_FILENO, prefix, strlen(prefix));
-  ::write(STDERR_FILENO, sig_str, strlen(sig_str));
-  ::write(STDERR_FILENO, "\n", 1);
+  writeIgnoreResult(STDERR_FILENO, prefix, strlen(prefix));
+  writeIgnoreResult(STDERR_FILENO, sig_str, strlen(sig_str));
+  writeIgnoreResult(STDERR_FILENO, "\n", 1);
   auto &inst = Signal::instance();
   inst.triggerStop();
 }

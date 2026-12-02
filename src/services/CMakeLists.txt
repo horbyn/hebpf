@@ -95,14 +95,24 @@ endmacro()
 # Generate vmlinux.h
 set(GENERATED_VMLINUX_DIR ${CMAKE_BINARY_DIR}/vmlinux)
 set(BPFOBJECT_VMLINUX_H ${GENERATED_VMLINUX_DIR}/vmlinux.h)
-add_custom_command(OUTPUT ${BPFOBJECT_VMLINUX_H}
-  COMMAND ${CMAKE_COMMAND} -E make_directory ${GENERATED_VMLINUX_DIR}
-  COMMAND ${BPFOBJECT_BPFTOOL_EXE} btf dump file /sys/kernel/btf/vmlinux format c > ${BPFOBJECT_VMLINUX_H}
-  DEPENDS ${BPFOBJECT_BPFTOOL_EXE}
-  VERBATIM
-  DEPENDS bpftool-build
-  COMMENT "[vmlinux] Generating header: ${BPFOBJECT_VMLINUX_H}"
-)
+set(VMLINUX_PINNED ${CMAKE_SOURCE_DIR}/cmake/vmlinux_515.h)
+if(EXISTS ${VMLINUX_PINNED})
+  add_custom_command(OUTPUT ${BPFOBJECT_VMLINUX_H}
+    COMMAND ${CMAKE_COMMAND} -E make_directory ${GENERATED_VMLINUX_DIR}
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${VMLINUX_PINNED} ${BPFOBJECT_VMLINUX_H}
+    VERBATIM
+    COMMENT "[vmlinux] 使用仓库内固定的 vmlinux_515.h"
+  )
+else()
+  add_custom_command(OUTPUT ${BPFOBJECT_VMLINUX_H}
+    COMMAND ${CMAKE_COMMAND} -E make_directory ${GENERATED_VMLINUX_DIR}
+    COMMAND ${BPFOBJECT_BPFTOOL_EXE} btf dump file /sys/kernel/btf/vmlinux format c > ${BPFOBJECT_VMLINUX_H}
+    DEPENDS ${BPFOBJECT_BPFTOOL_EXE}
+    VERBATIM
+    DEPENDS bpftool-build
+    COMMENT "[vmlinux] Generating header: ${BPFOBJECT_VMLINUX_H}"
+  )
+endif()
 add_custom_target(generate_vmlinux DEPENDS ${BPFOBJECT_VMLINUX_H})
 
 add_subdirectory(acl)

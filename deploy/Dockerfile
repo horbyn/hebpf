@@ -12,6 +12,8 @@ ENV LC_ALL=en_US.UTF-8
 ENV LANG=en_US.UTF-8
 ENV LANGUAGE=en_US.UTF-8
 
+COPY deps.sh /tmp/deps.sh
+
 RUN apt-get update && apt install -y --no-install-recommends ca-certificates && \
     cp /etc/apt/sources.list /etc/apt/sources.list.bak && \
     if [ "$ARCH" = "aarch64" ]; then \
@@ -26,11 +28,7 @@ RUN apt-get update && apt install -y --no-install-recommends ca-certificates && 
         echo "未知架构，无法设置 apt 代理"; \
         exit 1; \
     fi && \
-    apt-get update && apt install -y --no-install-recommends \
-        build-essential make gdb sudo vim wget git cmake gcovr valgrind \
-        pkg-config clang libelf1 libelf-dev zlib1g-dev libboost-all-dev libssl-dev \
-        systemd init plocate language-pack-en tree zsh curl ethtool \
-        iputils-ping iproute2 tcpdump lsof iptables sysstat && \
+    bash /tmp/deps.sh --dev && \
     rm -rf /var/lib/apt/lists/* && \
     apt-get clean && \
     # 中文
