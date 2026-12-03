@@ -797,7 +797,7 @@
                       "spec": {
                         "editorMode": "code",
                         "exemplar": false,
-                        "expr": "label_replace(\n  sum by (cpu) (hebpf_top_user_percent + hebpf_top_system_percent),\n  \"cpu_label\", \"CPU #$1\", \"cpu\", \"(.*)\"\n)",
+                        "expr": "clamp_max(\n  label_replace(\n    sum by (cpu) (hebpf_top_user_percent + hebpf_top_system_percent),\n    \"cpu_label\", \"CPU #$1\", \"cpu\", \"(.*)\"\n  ),\n  100\n)",
                         "format": "table",
                         "instant": true,
                         "legendFormat": "CPU {{cpu}}",
@@ -885,6 +885,8 @@
                       "mode": "off"
                     }
                   },
+                  "min": 0,
+                  "max": 100,
                   "fieldMinMax": false
                 },
                 "overrides": []

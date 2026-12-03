@@ -115,10 +115,7 @@ nlohmann::json Runqlat::getPrometheusStatus() {
 
   for (const auto &record : records) {
     const KernelData::KernelDataMap labels{
-        {std::string{JKEY_RUNQ_PID}, std::to_string(record.pid)},
         {std::string{JKEY_RUNQ_COMM}, safeComm(record.comm)},
-        {std::string{JKEY_RUNQ_PPID}, std::to_string(record.prev_pid)},
-        {std::string{JKEY_RUNQ_PCOMM}, safeComm(record.prev_comm)},
         {std::string{JKEY_RUNQ_CGROUP_ID}, std::to_string(record.cgroup_id)},
     };
 

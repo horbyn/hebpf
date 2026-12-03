@@ -12,6 +12,7 @@
 // 参考 https://github.com/bpftrace/bpftrace/blob/master/tools/runqlat.bt
 // BPF 提供 TASK_RUNNING 的办法就是自己定义
 #define TASK_RUNNING 0
+#define TASK_DEAD 0x80
 
 // 任务被唤醒时记录时间戳
 SEC("?raw_tp/sched_wakeup")
@@ -106,6 +107,12 @@ int BPF_PROG(hebpf_runqlat_sched_switch, bool preempt, struct task_struct *prev,
   // 如果 prev 任务被抢占（state == TASK_RUNNING），记录是谁抢占了它
   if (prev_state == TASK_RUNNING) {
     bpf_map_update_elem(&hebpf_rq_preempt, &prev_pid, &next_pid, BPF_ANY);
+  }
+
+  // 任务退出时清理 PID
+  if (prev_state & TASK_DEAD) {
+    bpf_map_delete_elem(&hebpf_rq_cputime, &prev_pid);
+    bpf_map_delete_elem(&hebpf_rq_preempt, &prev_pid);
   }
 
 #if defined(THIS_ID)

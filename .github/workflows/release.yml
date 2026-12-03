@@ -130,8 +130,18 @@ jobs:
         run: |
           TAG="${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release edit "$TAG" --notes-file release-notes.md
+            # 已存在：更新说明并强制发布，避免草稿一直停留在 draft
+            gh release edit "$TAG" --notes-file release-notes.md --draft=false
+            gh release upload "$TAG" dist/*.tar.gz --clobber
           else
-            gh release create "$TAG" --title "$TAG" --notes-file release-notes.md
+            # 不存在：资产直接交给 create，gh 会按 draft -> 上传 -> 发布 完成
+            gh release create "$TAG" \
+              --verify-tag \
+              --title "$TAG" \
+              --notes-file release-notes.md \
+              dist/*.tar.gz
           fi
-          gh release upload "$TAG" dist/*.tar.gz --clobber
+
+          # 兜底校验：仍然是 draft 就让 job 失败，避免“绿了但页面没有”
+          DRAFT="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${TAG}" --jq '.draft')"
+          [ "$DRAFT" = "false" ] || { echo "Release ${TAG} 仍是 draft"; exit 1; }
