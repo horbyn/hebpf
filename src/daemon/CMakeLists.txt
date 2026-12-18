@@ -18,4 +18,8 @@ target_link_libraries(daemon
   yaml-cpp::yaml-cpp
   config_json
   collector
+  event
+  ebpf
+  io
+  inotify
 )

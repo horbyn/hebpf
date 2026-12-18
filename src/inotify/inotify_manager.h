@@ -31,11 +31,10 @@ private:
     InotifyCb on_change{};
   };
   using MapType = std::unordered_map<std::string, std::vector<WatchInfo>>;
-  using MapIterator = MapType::iterator;
-  using VecIterator = std::vector<WatchInfo>::iterator;
 
-  std::pair<MapIterator, VecIterator> findWatchInfo(std::string_view parent_dir,
-                                                    std::string_view path_str);
+  bool findWatchInfoLocked(MapType::iterator &map_iter, std::vector<WatchInfo>::iterator &vec_iter,
+                           std::string_view parent_dir, std::string_view path_str);
+
   static std::string getParentDir(std::string_view path);
   void onInotifyEvent(std::string_view name, uint32_t mask);
 

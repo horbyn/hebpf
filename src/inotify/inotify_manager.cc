@@ -29,13 +29,16 @@ bool InotifyManager::watchConfig(std::string_view path, InotifyCb on_change) {
   // 将相对/绝对、./ 前缀等路径统一起来
   std::string path_str{std::filesystem::path{path}.lexically_normal().string()};
   auto watch_path_is_parent = getParentDir(path_str);
-  auto [map_iter, vec_iter] = findWatchInfo(watch_path_is_parent, path_str);
-  if (map_iter != map_.end() && vec_iter != map_iter->second.end()) {
+
+  // 注册发生在配置流水线线程、事件回调发生在 reactor 线程，需要申请锁
+  std::lock_guard<std::mutex> lock{mutex_};
+
+  MapType::iterator map_iter{};
+  std::vector<WatchInfo>::iterator vec_iter{};
+  if (findWatchInfoLocked(map_iter, vec_iter, watch_path_is_parent, path_str)) {
     LOG(warn, "Path already watched: {}", path);
     return true;
   }
-
-  std::lock_guard<std::mutex> lock{mutex_};
 
   int watch_fd{FD_INVALID};
   if (map_iter == map_.end()) {
@@ -67,16 +70,14 @@ bool InotifyManager::goodbyeConfig(std::string_view path) {
   std::string path_str{std::filesystem::path{path}.lexically_normal().string()};
   auto watch_path_is_parent = getParentDir(path_str);
 
-  auto [map_iter, vec_iter] = findWatchInfo(watch_path_is_parent, path_str);
-  if (map_iter == map_.end() || vec_iter == map_iter->second.end()) {
+  std::lock_guard<std::mutex> lock{mutex_};
+
+  MapType::iterator map_iter{};
+  std::vector<WatchInfo>::iterator vec_iter{};
+  if (!findWatchInfoLocked(map_iter, vec_iter, watch_path_is_parent, path_str)) {
     LOG(warn, "Path not watched: {}", path);
     return true;
   }
-
-  ASSERT(map_iter != map_.end());
-  ASSERT(vec_iter != map_iter->second.end());
-
-  std::lock_guard<std::mutex> lock{mutex_};
 
   if (vec_iter->watch_fd != FD_INVALID) {
     // 只有数组第一个元素的 watch_fd 才是有效的，其余元素都是 FD_INVALID
@@ -144,26 +145,26 @@ void InotifyManager::destroyManager() {
 }
 
 /**
- * @brief 查找迭代器
+ * @brief 在已持有 mutex_ 的前提下查找
  *
+ * @param map_iter 父目录对应节点（返回值）
+ * @param vec_iter 配置项（返回值）
  * @param parent_dir 父目录
  * @param path_str 配置文件
- * @note 函数内会加锁
- *
- * @return std::pair<InotifyManager::MapIterator, InotifyManager::VecIterator> 迭代器
+ * @return true 找到
  */
-std::pair<InotifyManager::MapIterator, InotifyManager::VecIterator>
-InotifyManager::findWatchInfo(std::string_view parent_dir, std::string_view path_str) {
-  std::lock_guard<std::mutex> lock{mutex_};
-
-  auto map_iter = map_.find(std::string{parent_dir});
+bool InotifyManager::findWatchInfoLocked(MapType::iterator &map_iter,
+                                         std::vector<WatchInfo>::iterator &vec_iter,
+                                         std::string_view parent_dir, std::string_view path_str) {
+  map_iter = map_.find(std::string{parent_dir});
   if (map_iter == map_.end()) {
-    return {map_.end(), {}};
+    return false;
   }
-  auto vec_iter =
+
+  vec_iter =
       std::find_if(map_iter->second.begin(), map_iter->second.end(),
                    [&path_str](const WatchInfo &winfo) { return winfo.watch_config == path_str; });
-  return {map_iter, vec_iter};
+  return vec_iter != map_iter->second.end();
 }
 
 /**
@@ -193,20 +194,21 @@ std::string InotifyManager::getParentDir(std::string_view path) {
  * @param mask 配置文件标识位
  */
 void InotifyManager::onInotifyEvent(std::string_view name, uint32_t mask) {
-  WatchInfo watch_info{};
   std::string path_str{name};
-  auto watch_path_is_parent = getParentDir(name);
-  auto [map_iter, vec_iter] = findWatchInfo(watch_path_is_parent, path_str);
+  auto watch_path_is_parent = getParentDir(path_str);
 
+  WatchInfo watch_info{};
   {
     std::lock_guard<std::mutex> lock{mutex_};
-    if (map_iter == map_.end() || vec_iter == map_iter->second.end()) {
+
+    MapType::iterator map_iter{};
+    std::vector<WatchInfo>::iterator vec_iter{};
+    if (!findWatchInfoLocked(map_iter, vec_iter, watch_path_is_parent, path_str)) {
       return;
     }
-
-    ASSERT(vec_iter != map_iter->second.end());
     watch_info = *vec_iter;
   }
+
   if (watch_info.on_change) {
     watch_info.on_change(name, mask);
   }

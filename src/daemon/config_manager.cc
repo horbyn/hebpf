@@ -4,8 +4,6 @@
 #include "src/common/assert.h"
 #include "src/common/common.h"
 #include "src/common/enum_name.hpp"
-#include "src/common/exception.h"
-#include "src/event/event_bus.h"
 #include "generated/ebpf_prog_map.h"
 #include "configs.hpp"
 // clang-format on
@@ -13,82 +11,9 @@
 namespace hebpf {
 namespace daemon {
 
-ConfigManager::ConfigManager(std::weak_ptr<event::EventBusIf> event_bus)
-    : event::EventBusHolder{event_bus} {
-  auto bus = bus_.lock();
-  if (bus == nullptr) {
-    throw EXCEPT("event bus is null");
-  }
-  bus->subscribe<event::RegionFailureEvent>(event::EventHandler{
-      FUNCTION_LINE, [this](const event::EventIf &eve) { onRegionFailure(eve); }});
-  bus->subscribe<event::CompleteEvent>(
-      event::EventHandler{FUNCTION_LINE, [this](const event::EventIf &eve) { onComplete(eve); }});
-}
+ConfigManager::ConfigManager() = default;
 
 ConfigManager::~ConfigManager() { maps_.clear(); }
-
-/**
- * @brief 更新配置列表
- *
- * @param new_configs 新表
- */
-void ConfigManager::update(const Configs::EbpfMap &new_configs) {
-  auto diff = std::make_shared<std::vector<Diff>>();
-  auto new_map = computeDiff(new_configs, diff);
-  if (new_map == nullptr || (new_map != nullptr && new_map->empty())) {
-    return;
-  }
-
-  std::shared_ptr<event::EventBusIf> bus{};
-  {
-    std::lock_guard<std::mutex> lock{mutex_};
-    bus = bus_.lock();
-    if (bus == nullptr) {
-      throw EXCEPT("Event bus is invalid");
-    }
-  }
-
-  bus->publish(event::ConfigEvent{std::move(new_map), diff});
-}
-
-/**
- * @brief 更新调试接口配置
- *
- * @param out 配置文件
- */
-nlohmann::json ConfigManager::getDebugStatus() const { return maps_; }
-
-/**
- * @brief 缓存当前成功的配置
- *
- * @param hook_map 配置列表
- */
-void ConfigManager::cacheCurrent(const HookMap &hook_map) {
-  {
-    std::lock_guard<std::mutex> lock{mutex_};
-    maps_ = hook_map; // 拷贝一份
-  }
-}
-
-/**
- * @brief Region 事件更新失败
- * @note Path: ConfigManager > Region
- * @note       ConfigManager < Region（失败）
- *
- * @param event 事件对象
- */
-void ConfigManager::onRegionFailure(const event::EventIf &event) {
-  LOG(error, "Region update failed");
-  // Region 会返回成功的 HookMap 和 Diff 列表，将成功的部分缓存到私有成员
-  cacheCurrent(*(event.getMap()));
-}
-
-/**
- * @brief 所有事件更新完成
- *
- * @param event 事件对象
- */
-void ConfigManager::onComplete(const event::EventIf &event) { cacheCurrent(*(event.getMap())); }
 
 /**
  * @brief 计算新旧配置的差异
@@ -101,6 +26,7 @@ std::shared_ptr<HookMap>
 ConfigManager::computeDiff(const Configs::EbpfMap &new_configs,
                            const std::shared_ptr<std::vector<Diff>> &results) {
   ASSERT(results != nullptr);
+  std::lock_guard<std::mutex> lock{mutex_};
   auto new_maps = translate(new_configs);
 
   // 新配置先加上 scheduler
@@ -156,6 +82,49 @@ ConfigManager::computeDiff(const Configs::EbpfMap &new_configs,
   } // end for(maps_)
 
   return new_maps;
+}
+
+/**
+ * @brief 事务阶段 Commit：缓存本次配置
+ *
+ * @param tx 事务
+ */
+void ConfigManager::onCommit(const event::Tx &tx) {
+  if (tx.map == nullptr) {
+    return;
+  }
+  cacheCurrent(*tx.map);
+}
+
+/**
+ * @brief 获取上一次成功提交的配置
+ * @note 事务回滚后到这一次提交
+ *
+ * @return std::shared_ptr<HookMap> 配置副本
+ */
+std::shared_ptr<HookMap> ConfigManager::getCommittedMap() const {
+  std::lock_guard<std::mutex> lock{mutex_};
+  return std::make_shared<HookMap>(maps_);
+}
+
+/**
+ * @brief 更新调试接口配置
+ *
+ * @return nlohmann::json JSON 对象
+ */
+nlohmann::json ConfigManager::getDebugStatus() const {
+  std::lock_guard<std::mutex> lock{mutex_};
+  return maps_;
+}
+
+/**
+ * @brief 缓存当前成功的配置
+ *
+ * @param hook_map 配置列表
+ */
+void ConfigManager::cacheCurrent(const HookMap &hook_map) {
+  std::lock_guard<std::mutex> lock{mutex_};
+  maps_ = hook_map; // 拷贝一份
 }
 
 /**

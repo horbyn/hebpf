@@ -1,11 +1,14 @@
 #pragma once
 
 // clang-format off
+#include <memory>
+#include <mutex>
 #include <unordered_map>
+#include <vector>
 #include "nlohmann/json.hpp"
 #include "src/daemon/hooks.h"
 #include "src/ebpf/pinned_ringbuffer_map.h"
-#include "src/event/event_holder.h"
+#include "src/event/tx.h"
 #include "src/inotify/inotify_manager_if.h"
 #include "src/io/io_if.h"
 #include "src/log/logger.h"
@@ -13,11 +16,22 @@
 // clang-format on
 
 namespace hebpf {
+namespace io {
+class ExecutorIf;
+} // namespace io
+
 namespace ebpf {
 
-class EbpfManager final : public event::EventBusHolder, public log::Loggable<log::Id::ebpf> {
+/**
+ * @brief eBPF 程序管理器
+ *
+ * @note 事务阶段 Ebpf：按 diff 加载/卸载 eBPF 程序（热更新）
+ * @note undo 只需反向执行同一份 diff
+ */
+class EbpfManager final : public log::Loggable<log::Id::ebpf>,
+                          public std::enable_shared_from_this<EbpfManager> {
 public:
-  explicit EbpfManager(std::weak_ptr<event::EventBusIf> event_bus);
+  explicit EbpfManager();
   ~EbpfManager();
 
   nlohmann::json getPrometheusStatus() const;
@@ -26,6 +40,12 @@ public:
   bool setIoContext(std::weak_ptr<io::IoIf> io_ctx);
   bool setInotifyManager(std::weak_ptr<inotify::InotifyManagerIf> inotify_manager);
   bool setPinnedMap(std::weak_ptr<RingBufferMap> pinned_map);
+  bool setExecutor(std::weak_ptr<io::ExecutorIf> executor);
+
+  bool applyEbpf(event::Tx &tx);
+  void undoEbpf(event::Tx &tx);
+
+  std::shared_ptr<ServiceMap> getServices() const;
 
 private:
   bool applyDiff(std::vector<daemon::Diff> &diff, daemon::HookMap &result, bool rollback);
@@ -35,15 +55,14 @@ private:
   bool registerServiceConfig(const ServiceKey &hook, const daemon::ConfigEbpfPtr &config);
   bool unregisterServiceConfig(const ServiceKey &hook);
   bool loadServiceConfig(const ServiceKey &hook);
-  void onHashEvent(const event::EventIf &event);
-  void onProgArrayFailureEvent(const event::EventIf &event);
+  void scheduleServiceConfig(const ServiceKey &hook);
 
   mutable std::mutex mutex_;
   std::weak_ptr<io::IoIf> io_ctx_;
   std::weak_ptr<inotify::InotifyManagerIf> inotify_mgr_;
   std::weak_ptr<RingBufferMap> pinned_map_;
+  std::weak_ptr<io::ExecutorIf> executor_;
   std::shared_ptr<ServiceMap> services_;
-  std::vector<daemon::Diff> diff_;
 };
 
 } // namespace ebpf

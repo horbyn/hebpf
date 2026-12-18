@@ -129,12 +129,26 @@ void DaemonJson::setPinnedMaps(const nlohmann::json &pinned) { pinned_maps_ = pi
  */
 nlohmann::json DaemonJson::getPinnedMaps() const { return pinned_maps_; }
 
+/**
+ * @brief 设置配置流水线状态
+ *
+ * @param pipeline 流水线状态
+ */
+void DaemonJson::setPipeline(const nlohmann::json &pipeline) { pipeline_ = pipeline; }
+
+/**
+ * @brief 获取配置流水线状态
+ *
+ * @return nlohmann::json 流水线状态
+ */
+nlohmann::json DaemonJson::getPipeline() const { return pipeline_; }
+
 void to_json(nlohmann::json &json, const DaemonJson &daemon) {
   json = nlohmann::json{
       {JKEY_DAEMONJSON_RUN, daemon.running_},       {JKEY_DAEMONJSON_QEMPTY, daemon.queue_empty_},
       {JKEY_DAEMONJSON_QFULL, daemon.queue_full_},  {JKEY_DAEMONJSON_CONF, daemon.configurations_},
       {JKEY_DAEMONJSON_REGION, daemon.regions_},    {JKEY_DAEMONJSON_SERV, daemon.services_},
-      {JKEY_DAEMONJSON_PINNED, daemon.pinned_maps_}};
+      {JKEY_DAEMONJSON_PINNED, daemon.pinned_maps_}, {JKEY_DAEMONJSON_PIPELINE, daemon.pipeline_}};
 }
 
 } // namespace daemon

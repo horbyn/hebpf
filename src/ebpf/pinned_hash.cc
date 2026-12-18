@@ -7,12 +7,16 @@
 namespace hebpf {
 namespace ebpf {
 
-PinnedHash::PinnedHash(const PinnedHash &other) : PinnedMapBase(other), cached_(other.cached_) {}
+PinnedHash::PinnedHash(const PinnedHash &other)
+    : PinnedMapBase{other}, cached_{other.cached_}, undo_{other.undo_},
+      cached_before_{other.cached_before_} {}
 
 PinnedHash &PinnedHash::operator=(const PinnedHash &other) {
   if (this != &other) {
     PinnedMapBase::operator=(other);
     cached_ = other.cached_;
+    undo_ = other.undo_;
+    cached_before_ = other.cached_before_;
   }
   return *this;
 }
@@ -64,15 +68,15 @@ nlohmann::json PinnedHash::getDebugStatus() {
 
 /**
  * @brief 更新 map 元素
+ * @note 失败时不会自动清理已写入的部分，由调用方通过 rollbackTx() 撤销
  *
  * @param hook_key 键
  * @param start_index 起始索引
- * @param progs 程序数组（失败的程序会从中移除）
- * @return true 成功
- * @return false 失败
+ * @param progs 程序数组
+ * @return true 成功；false 任一元素写入失败
  */
 bool PinnedHash::updateMapElem(const daemon::HookKey &hook_key, int start_index,
-                               daemon::ProgList progs) {
+                               const daemon::ProgList &progs) {
   if (!initialized_.load()) {
     LOG(error, "Object not initialized");
     return false;
@@ -86,26 +90,32 @@ bool PinnedHash::updateMapElem(const daemon::HookKey &hook_key, int start_index,
 
   int hash_fd = getPinnedFd();
   auto index = start_index;
-  for (auto iter = progs.begin(); iter != progs.end();) {
-    ASSERT(*iter != nullptr);
 
-    auto prog_id = (*iter)->getProgId();
+  for (const auto &prog : progs) {
+    ASSERT(prog != nullptr);
+
+    auto prog_id = prog->getProgId();
     __u64 key = CHAIN_KEY(hook_key.hook, hook_key.hook_id, prog_id);
+
+    // 先记录旧值，写入失败时才能精确回退
+    __u32 old_value{};
+    auto existed = (bpf_map_lookup_elem(hash_fd, &key, &old_value) == 0);
+    undo_.push_back(UndoEntry{key, old_value, existed});
+
     auto ret = bpf_map_update_elem(hash_fd, &key, &index, BPF_ANY);
     if (ret != 0) {
       LOG(error, "Failed to update id_to_index for id {} -> index {} (code {}: {})", prog_id, index,
           -ret, strerror(-ret));
-      iter = progs.erase(iter); // 将失败的程序从中移除出去 TODO: 真的能移动出去吗? 这里是副本
-      continue;
+      return false;
     }
+
     LOG(debug, "Chain mapping: {{ prog_id:{}  hook_id:{}  hook_type:{}({}) }} -> {{ index:{} }}",
         prog_id, hook_key.hook_id, enumName(hook_key.hook), static_cast<int>(hook_key.hook), index);
     ++index;
-    ++iter;
 
   } // end for(progs)
 
-  cached_.emplace(hook_key, progs);
+  cached_[hook_key] = progs;
 
   return true;
 }
@@ -115,7 +125,6 @@ bool PinnedHash::updateMapElem(const daemon::HookKey &hook_key, int start_index,
  * @param hook_key 键
  *
  * @return true 成功
- * @return false 失败
  */
 bool PinnedHash::cleanMap(daemon::HookKey hook_key) {
   int hash_fd = getPinnedFd();
@@ -152,23 +161,52 @@ bool PinnedHash::cleanMap(daemon::HookKey hook_key) {
 }
 
 /**
- * @brief 回滚
+ * @brief 开始一次事务
  *
- * @param current_map 当前 HookMap
- * @return true 回滚成功
- * @return false 回滚失败
  */
-bool PinnedHash::rollback(const daemon::HookMap &current_map) {
-  auto diff = getDiff(current_map);
+void PinnedHash::beginTx() {
+  undo_.clear();
+  // 记录写入前的缓存，供 rollbackTx() 恢复
+  cached_before_ = cached_;
+}
 
-  auto result = true; // 回滚没有出错
-  for (const auto &[hook_key, _] : diff) {
-    if (!cleanMap(hook_key)) {
-      LOG(warn, "Rollback pinned map HASH with key {} failed", enumName(hook_key.hook));
-      result = false;
+/**
+ * @brief 回滚本次事务
+ *
+ * @return true 全部恢复成功
+ */
+bool PinnedHash::rollbackTx() {
+  auto hash_fd = getPinnedFd();
+  auto result = true;
+
+  for (auto iter = undo_.rbegin(); iter != undo_.rend(); ++iter) {
+    if (iter->existed) {
+      // 写入前存在的键写回旧值
+      if (bpf_map_update_elem(hash_fd, &iter->key, &iter->value, BPF_ANY) != 0) {
+        LOG(error, "Failed to restore id_to_index for key {:#x}", iter->key);
+        result = false;
+      }
+    } else if (bpf_map_delete_elem(hash_fd, &iter->key) != 0) {
+      // 写入前不存在的键删除，尝试删除本轮事务的更新，如果删除失败就不管了
+      LOG(debug, "Nothing to delete for key {:#x} during rollback", iter->key);
     }
-  }
+  } // end for(undo)
+
+  undo_.clear();
+  cached_ = cached_before_;
+  cached_before_.clear();
+
   return result;
+}
+
+/**
+ * @brief 提交本次事务
+ *
+ */
+void PinnedHash::commitTx() {
+  // 丢弃 undo 日志，保留 cached_
+  undo_.clear();
+  cached_before_.clear();
 }
 
 /**
@@ -191,47 +229,6 @@ size_t PinnedHash::getKeySize() const { return sizeof(__u64); }
  * @return size_t 大小
  */
 size_t PinnedHash::getValueSize() const { return sizeof(__u32); }
-
-/**
- * @brief 获取两个缓存的差值
- * @note 需要保证已经缓存的内容多于当前内容
- *
- * @param current_map 当前内容
- * @return daemon::HookMap 已经缓存的内容与当前内容之间的差值
- */
-daemon::HookMap PinnedHash::getDiff(const daemon::HookMap &current_map) const {
-  ASSERT(cached_.size() >= current_map.size());
-
-  daemon::HookMap diff{};
-  // cached_ 和 current_map 有三种情况
-  // 1. cached_ 有，current 没有
-  // 2. cached_ 没有，current 有（不考虑这种情况）
-  // 3. cached_ 和 current_map 都有
-  for (const auto &[hook_key, prog_list] : cached_) {
-    if (current_map.find(hook_key) == current_map.end()) {
-      diff.emplace(hook_key, prog_list);
-    } else {
-      const auto &current_prog_list = current_map.at(hook_key);
-      if (prog_list.size() != current_prog_list.size()) {
-        // 彼此数量不相等
-        diff.emplace(hook_key, prog_list);
-      } else {
-        // 彼此数量相等，逐个比较
-        for (const auto &prog : prog_list) {
-          if (std::find_if(current_prog_list.begin(), current_prog_list.end(),
-                           [&prog](const daemon::ConfigEbpfPtr &conf_ptr) {
-                             return conf_ptr->getName() == prog->getName();
-                           }) == current_prog_list.end()) {
-            diff.emplace(hook_key, prog_list);
-            break; // 有一个不相同就可以退出了，因为已经缓存了全部
-          }
-        }
-      }
-    }
-  } // end for()
-
-  return diff;
-}
 
 } // namespace ebpf
 } // namespace hebpf

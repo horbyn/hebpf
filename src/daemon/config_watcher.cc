@@ -99,30 +99,70 @@ void ConfigWatcher::startWatching(std::string_view config) {
     throw EXCEPT("Inotify is invalid");
   }
 
+  auto self = weak_from_this();
   if (!inotify_mngr->watchConfig(
-          config_path_,
-          inotify::InotifyCb{FUNCTION_LINE, [this](std::string_view name, uint32_t mask) {
-                               // 配置路径可能写法不同（相对/绝对、带 ./ 前缀），归一化后再比较
-                               if (std::filesystem::path{name}.lexically_normal() ==
-                                   std::filesystem::path{config_path_}.lexically_normal()) {
-                                 GLOBAL_LOG(trace, "Config file {} changed, mask is {:#x}", name,
-                                            mask);
-                                 loadConfig();
-                               }
-                             }})) {
+          config_path_, inotify::InotifyCb{
+                            FUNCTION_LINE, [self](std::string_view name, uint32_t mask) {
+                              auto watcher = self.lock();
+                              if (watcher == nullptr) {
+                                return; // 管理器已析构，回调作废
+                              }
+                              // 配置路径可能写法不同（相对/绝对、带 ./ 前缀），归一化后再比较
+                              if (std::filesystem::path{name}.lexically_normal() ==
+                                  std::filesystem::path{watcher->config_path_}.lexically_normal()) {
+                                GLOBAL_LOG(trace, "Config file {} changed, mask is {:#x}", name,
+                                           mask);
+                                watcher->scheduleLoad();
+                              }
+                            }})) {
     throw EXCEPT("Inotify add watch failed");
   }
   LOG(info, "Inotify watch {}", config_path_);
 
-  // 初始加载配置
-  loadConfig();
+  // 初始加载配置：启动阶段失败必须让进程退出，不能带着空配置继续跑
+  if (!loadConfig()) {
+    throw EXCEPT("Failed to load the initial configuration");
+  }
+}
+
+/**
+ * @brief 设置执行器
+ *
+ * @param executor 执行器
+ */
+void ConfigWatcher::setExecutor(std::shared_ptr<io::ExecutorIf> executor) {
+  executor_ = std::move(executor);
+}
+
+/**
+ * @brief 把 "读取并解析配置文件" 投递到 executor
+ *
+ * @note inotify 回调跑在 reactor 线程上，必须立刻返回，不能在这里做文件 IO
+ */
+void ConfigWatcher::scheduleLoad() {
+  auto executor = executor_.lock();
+  auto self = weak_from_this();
+  if (executor == nullptr || self.expired()) {
+    loadConfig();
+    return;
+  }
+
+  executor->post(io::TaskCb{FUNCTION_LINE, [self] {
+                              auto watcher = self.lock();
+                              if (watcher == nullptr) {
+                                return; // 管理器已析构，任务作废
+                              }
+                              watcher->loadConfig();
+                            }});
 }
 
 /**
  * @brief 根据配置文件构造配置对象
  *
+ * @return true 加载成功
+ * @return false 加载失败
  */
-void ConfigWatcher::loadConfig() {
+bool ConfigWatcher::loadConfig() {
   try {
     Configs cfg = Configs::loadFromConfig(config_path_);
     bool changed = false;
@@ -136,9 +176,10 @@ void ConfigWatcher::loadConfig() {
     if (changed) {
       notify();
     }
+    return true;
   } catch (const std::exception &exc) {
-    GLOBAL_LOG(error, "Failed to load config: {}", exc.what());
-    throw exc;
+    GLOBAL_LOG(error, "Failed to load config {}: {}", config_path_, exc.what());
+    return false;
   }
 }
 

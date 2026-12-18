@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <unordered_set>
 #include "src/common/assert.h"
+#include "src/common/common.h"
 #include "src/common/exception.h"
 #include "src/data/metrics.h"
 #include "src/thread/thread.h"
@@ -13,12 +14,27 @@
 namespace hebpf {
 namespace daemon {
 
-Daemon::Daemon(std::unique_ptr<ConfigManager> conf_mngr, std::unique_ptr<ebpf::Region> region,
-               std::unique_ptr<ebpf::EbpfManager> ebpf_mngr,
-               std::unique_ptr<ebpf::PinnedMapManager> pinned_mngr)
+Daemon::Daemon(std::shared_ptr<ConfigManager> conf_mngr, std::shared_ptr<ebpf::Region> region,
+               std::shared_ptr<ebpf::EbpfManager> ebpf_mngr,
+               std::shared_ptr<ebpf::PinnedMapManager> pinned_mngr,
+               std::shared_ptr<io::ExecutorIf> executor, std::weak_ptr<event::EventBusIf> event_bus)
     : running_{false}, conf_mngr_{std::move(conf_mngr)}, region_{std::move(region)},
       ebpf_mngr_{std::move(ebpf_mngr)}, pinned_mngr_{std::move(pinned_mngr)},
-      meminfo_{std::make_unique<collector::HostMeminfo>()} {}
+      meminfo_{std::make_unique<collector::HostMeminfo>()},
+      pipeline_{std::make_shared<ConfigPipeline>(executor, event_bus)} {
+  ASSERT(pipeline_ != nullptr);
+  pipeline_->bind(region_, pinned_mngr_, ebpf_mngr_, conf_mngr_);
+
+  // 服务配置文件的变更要离开 reactor 线程，并与配置流水线共用同一个 executor
+  if (ebpf_mngr_ != nullptr) {
+    ebpf_mngr_->setExecutor(executor);
+  }
+}
+
+Daemon::~Daemon() {
+  // 流水线引用了 conf_mngr_/region_/ebpf_mngr_/pinned_mngr_，必须先释放
+  pipeline_.reset();
+}
 
 /**
  * @brief 运行 deamon
@@ -47,6 +63,11 @@ void Daemon::run() {
  *
  */
 void Daemon::stop() {
+  // 先等处理中的配置事务回滚完毕，保证内核态与用户态一致
+  if (pipeline_ != nullptr) {
+    pipeline_->stop();
+  }
+
   if (!running_.load()) {
     return;
   }
@@ -103,6 +124,10 @@ void Daemon::update(nlohmann::json &out) {
     }
   }
 
+  if (pipeline_ != nullptr) {
+    obj.setPipeline(pipeline_->getDebugStatus());
+  }
+
   out[JKEY_DBGSERVER_DAEMON] = obj;
 }
 
@@ -112,11 +137,8 @@ void Daemon::update(nlohmann::json &out) {
  * @param config 配置文件对象
  */
 void Daemon::update(const Configs &config) {
-  ASSERT(ebpf_mngr_ != nullptr);
-  ASSERT(conf_mngr_ != nullptr);
-  ASSERT(pinned_mngr_ != nullptr);
-
-  conf_mngr_->update(config.getEbpfs());
+  ASSERT(pipeline_ != nullptr);
+  pipeline_->submit(config);
 }
 
 /**

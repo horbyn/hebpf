@@ -16,6 +16,7 @@ constexpr std::string_view JKEY_DAEMONJSON_CONF{"configurations"};
 constexpr std::string_view JKEY_DAEMONJSON_REGION{"regions"};
 constexpr std::string_view JKEY_DAEMONJSON_SERV{"services"};
 constexpr std::string_view JKEY_DAEMONJSON_PINNED{"pinned_maps"};
+constexpr std::string_view JKEY_DAEMONJSON_PIPELINE{"pipeline"};
 
 class DaemonJson final {
 public:
@@ -45,6 +46,9 @@ public:
   void setPinnedMaps(const nlohmann::json &pinned);
   nlohmann::json getPinnedMaps() const;
 
+  void setPipeline(const nlohmann::json &pipeline);
+  nlohmann::json getPipeline() const;
+
   friend void to_json(nlohmann::json &json, const DaemonJson &daemon);
 
 private:
@@ -55,6 +59,7 @@ private:
   nlohmann::json regions_;
   nlohmann::json services_;
   nlohmann::json pinned_maps_;
+  nlohmann::json pipeline_;
 };
 
 } // namespace daemon

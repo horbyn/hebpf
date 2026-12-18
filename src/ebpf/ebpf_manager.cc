@@ -1,8 +1,13 @@
 // clang-format off
 #include "ebpf_manager.h"
+#include <algorithm>
 #include <fstream>
+#include <string_view>
 #include <unordered_set>
+#include "src/common/assert.h"
+#include "src/common/enum_name.hpp"
 #include "src/common/exception.h"
+#include "src/io/executor.h"
 #include "src/services/scheduler/scheduler_sched_switch.h"
 #include "src/services/scheduler/scheduler_block.h"
 #include "src/services/scheduler/scheduler_tc.h"
@@ -14,26 +19,29 @@
 namespace hebpf {
 namespace ebpf {
 
-EbpfManager::EbpfManager(std::weak_ptr<event::EventBusIf> event_bus)
-    : event::EventBusHolder(event_bus), services_{std::make_shared<ServiceMap>()} {
-  auto bus = bus_.lock();
-  if (bus == nullptr) {
-    throw EXCEPT("event bus is null");
-  }
-  bus->subscribe<event::HashEvent>(
-      event::EventHandler{FUNCTION_LINE, [this](const event::EventIf &eve) { onHashEvent(eve); }});
-  bus->subscribe<event::ProgArrayFailureEvent>(event::EventHandler{
-      FUNCTION_LINE, [this](const event::EventIf &eve) { onProgArrayFailureEvent(eve); }});
+namespace {
+
+/**
+ * @brief 本轮对某个 diff 项实际要执行的操作
+ * @note 回滚就是把 ADD / REMOVE 对调；先算出 op，后面所有分支只按 op 走，
+ *       不再在每个 case 里各写一遍 if (rollback)
+ */
+enum class ServiceOp { Load, Unload };
+
+constexpr ServiceOp operationOf(daemon::DiffType type, bool rollback) noexcept {
+  return (type == daemon::DiffType::ADD) != rollback ? ServiceOp::Load : ServiceOp::Unload;
 }
+
+} // namespace
+
+EbpfManager::EbpfManager() : services_{std::make_shared<ServiceMap>()} {}
 
 EbpfManager::~EbpfManager() {
   if (services_ == nullptr) {
     return;
   }
 
-  // 因为 unloadService() 内部会从 services_ 中删除迭代器
-  // 所以这里先拷贝一份，避免一边遍历 services_ 一边删除迭代器
-  std::vector<ServiceKey> keys;
+  std::vector<ServiceKey> keys{};
   keys.reserve(services_->size());
   for (const auto &kv : *services_) {
     keys.push_back(kv.first);
@@ -109,99 +117,159 @@ bool EbpfManager::setPinnedMap(std::weak_ptr<RingBufferMap> pinned_map) {
 }
 
 /**
+ * @brief 设置串行执行器
+ *
+ * @param executor 执行器
+ * @return true 设置成功
+ * @return false 设置失败
+ */
+bool EbpfManager::setExecutor(std::weak_ptr<io::ExecutorIf> executor) {
+  executor_ = executor;
+  return static_cast<bool>(executor_.lock());
+}
+
+/**
+ * @brief 事务阶段 Ebpf：按 diff 加载/卸载 eBPF 程序
+ * @note 失败时 applyDiff() 已把失败项从 diff 中剔除，undoEbpf() 只需回退成功项
+ *
+ * @param tx 事务（引用）
+ * @return true 全部成功；false 存在失败项
+ */
+bool EbpfManager::applyEbpf(event::Tx &tx) {
+  ASSERT(tx.map != nullptr);
+  ASSERT(tx.diff != nullptr);
+
+  if (!applyDiff(*tx.diff, *tx.map, false)) {
+    tx.reason = "failed to apply eBPF program diff";
+    LOG(error, "{}", tx.reason);
+    return false;
+  }
+
+  return true;
+}
+
+/**
+ * @brief 撤销事务阶段 Ebpf
+ * @note 反向执行同一份 diff：已加载的卸载、已卸载的重新加载
+ *
+ * @param tx 事务
+ */
+void EbpfManager::undoEbpf(event::Tx &tx) {
+  if (tx.map == nullptr || tx.diff == nullptr) {
+    return;
+  }
+
+  applyDiff(*tx.diff, *tx.map, true);
+  LOG(warn, "Rolled back eBPF programs of revision {}", tx.revision);
+}
+
+/**
+ * @brief 获取服务表
+ *
+ * @return std::shared_ptr<ServiceMap> 服务表
+ */
+std::shared_ptr<ServiceMap> EbpfManager::getServices() const { return services_; }
+
+/**
  * @brief 增量加载卸载 eBPF 程序
  *
- * @param diff 增量配置（返回值）
- * @param result 结果集（返回值）
+ * @param diff 增量配置（原地摘除未生效的项）
+ * @param result 结果集（原地摘除未生效的项）
  * @param rollback 是否回退（true 回退，false 非回退）
  *
- * @return true 应用成功；false 应用失败
+ * @return true 所有项都成功；false 存在失败项
  */
 bool EbpfManager::applyDiff(std::vector<daemon::Diff> &diff, daemon::HookMap &result,
                             bool rollback) {
-  auto failed = false;
-  std::unordered_set<daemon::HookType> load_filters{};
+  std::unordered_set<daemon::HookKey, daemon::HookKeyHash> blocked_hooks{};
 
-  for (auto iter = diff.begin(); iter != diff.end();) {
-    auto elem = *iter;
-    auto name = elem.getConfig()->getName();
-    auto hook_key = elem.getHook();
-    int running_fd = FD_INVALID;
-    ServiceKey serv_key{hook_key, name};
+  // 会调用不加锁的成员函数，调用方必须持有 mutex_
+  auto applyService = [this, &blocked_hooks](ServiceOp op, const ServiceKey &key,
+                                             const daemon::ConfigEbpfPtr &config) {
+    if (op == ServiceOp::Unload) {
+      return unloadService(key);
+    }
 
-    {
-      std::lock_guard<std::mutex> lock{mutex_};
-      switch (elem.getType()) {
-      case daemon::DiffType::ADD:
-        if (rollback) {
-          // 回退需要反过来
-          if (!unloadService(serv_key)) {
-            LOG(warn, "Rollback failed to unload service: {}", name);
-          }
-        } else {
-          if (load_filters.find(hook_key.hook) != load_filters.end()) {
-            failed = true;
-          } else {
-            running_fd = loadService(serv_key, elem.getConfig());
-            if (running_fd == FD_INVALID) {
-              if (daemon::ConfigEbpf::isScheduler(name)) {
-                load_filters.insert(hook_key.hook);
-              }
-              LOG(error, "Failed to get running fd of service: {}", name);
-              failed = true;
-            }
-          }
-        }
-        break;
-      case daemon::DiffType::REMOVE:
-        if (rollback) {
-          if (load_filters.find(hook_key.hook) != load_filters.end()) {
-            failed = true;
-          } else {
-            // 回退需要反过来
-            running_fd = loadService(serv_key, elem.getConfig());
-            if (running_fd == FD_INVALID) {
-              if (daemon::ConfigEbpf::isScheduler(name)) {
-                load_filters.insert(hook_key.hook);
-              }
-              LOG(warn, "Rollback failed to load service: {}", name);
-              failed = true;
-            }
-          }
-        } else {
-          if (!unloadService(serv_key)) {
-            LOG(error, "Failed to unload service: {}", name);
-            failed = true;
-          }
-        }
-        break;
-      default:
-        break;
-      } // end switch-case()
-    } // end lock
+    if (blocked_hooks.find(key.hook) != blocked_hooks.end()) {
+      return false;
+    }
 
-    if (failed || (elem.getType() == daemon::DiffType::ADD && rollback)) {
-      if (result.find(hook_key) != result.end()) {
-        auto &result_prog_list = result[hook_key];
-        auto find_iter = std::find_if(
-            result_prog_list.begin(), result_prog_list.end(),
-            [&name](const daemon::ConfigEbpfPtr &elem) { return elem->getName() == name; });
-        if (find_iter != result_prog_list.end()) {
-          result_prog_list.erase(find_iter);
-        }
-        if (result_prog_list.empty()) {
-          result.erase(hook_key);
+    // existed_before 为 true 表示之前已经存在，后面加载失败时需要回滚
+    bool existed_before = services_->find(key) != services_->end();
+    if (loadService(key, config) == FD_INVALID) {
+      if (daemon::ConfigEbpf::isScheduler(key.name)) {
+        blocked_hooks.insert(key.hook);
+      }
+
+      if (!existed_before && services_->find(key) != services_->end()) {
+        try {
+          unloadService(key);
+        } catch (const std::exception &exc) {
+          LOG(error, "Failed to clean up partially loaded service {}: {}", key.name, exc.what());
         }
       }
+      return false;
+    } // end if()
+    return true;
+  }; // end lambda
+
+  auto discardFromResult = [&result](const daemon::HookKey &hook, const std::string &name) {
+    auto map_iter = result.find(hook);
+    if (map_iter == result.end()) {
+      return;
+    }
+
+    auto &progs = map_iter->second;
+    auto prog_iter =
+        std::find_if(progs.begin(), progs.end(), [&name](const daemon::ConfigEbpfPtr &prog) {
+          return prog->getName() == name;
+        });
+    if (prog_iter != progs.end()) {
+      progs.erase(prog_iter);
+    }
+    if (progs.empty()) {
+      result.erase(map_iter);
+    }
+  }; // end lambda
+
+  bool any_failed = false;
+  for (auto iter = diff.begin(); iter != diff.end();) {
+    const auto &elem = *iter;
+    const auto name = elem.getConfig()->getName();
+    const auto hook = elem.getHook();
+    const auto type = elem.getType();
+    if (type == daemon::DiffType::KEEP) {
+      ++iter;
+      continue;
+    }
+
+    const ServiceKey key{hook, name};
+    const auto op = operationOf(type, rollback);
+
+    bool ok = false;
+    {
+      std::lock_guard<std::mutex> lock{mutex_};
+      ok = applyService(op, key, elem.getConfig()); // 按需加载或卸载
+    }
+
+    if (!ok) {
+      any_failed = true;
+      if (rollback) {
+        LOG(warn, "Rollback failed to {} service: {}", enumName(op), name);
+      } else {
+        LOG(error, "Failed to {} service: {}", enumName(op), name);
+      }
+    }
+
+    if (!ok || (rollback && type == daemon::DiffType::ADD)) {
+      discardFromResult(hook, name);
       iter = diff.erase(iter);
     } else {
       ++iter;
-    } // end if-else(remove)
+    }
+  } // end for()
 
-  } // end for(diff)
-
-  diff_ = diff; // 拷贝一份进行缓存
-  return !failed;
+  return !any_failed;
 }
 
 /**
@@ -416,15 +484,22 @@ bool EbpfManager::registerServiceConfig(const ServiceKey &hook,
     return false;
   }
 
-  if (!is_scheduler &&
-      !inotify_mngr->watchConfig(
-          config_path, inotify::InotifyCb{
-                           FUNCTION_LINE, [this, hook](std::string_view name, uint32_t mask) {
-                             GLOBAL_LOG(trace, "Config file {} changed, mask is {:#x}", name, mask);
-                             loadServiceConfig(hook);
-                           }})) {
-    LOG(error, "Inotify add watch failed");
-    return false;
+  if (!is_scheduler) {
+    auto self = weak_from_this();
+    inotify::InotifyCb on_change{FUNCTION_LINE, [self, hook](std::string_view path, uint32_t mask) {
+                                   auto manager = self.lock();
+                                   if (manager == nullptr) {
+                                     return; // 管理器已析构，回调作废
+                                   }
+                                   GLOBAL_LOG(trace, "Config file {} changed, mask is {:#x}", path,
+                                              mask);
+                                   manager->scheduleServiceConfig(hook);
+                                 }};
+
+    if (!inotify_mngr->watchConfig(config_path, std::move(on_change))) {
+      LOG(error, "Inotify add watch failed");
+      return false;
+    }
   }
   loadServiceConfig(hook); // 初始化
 
@@ -535,68 +610,34 @@ bool EbpfManager::loadServiceConfig(const ServiceKey &hook) {
 }
 
 /**
- * @brief 内核态哈希表事件到达
- * @note Path: ConfigManager > Region > PinnedMap(hash) > EbpfManager
+ * @brief 把服务配置的重新加载投递到执行器
  *
- * @param event 事件对象
+ * @param hook 键
  */
-void EbpfManager::onHashEvent(const event::EventIf &event) {
-  auto map_ptr = event.getMap();
-  auto &map = *map_ptr;
-  auto diff_ptr = event.getDiff();
-  auto &diff = *diff_ptr;
-  auto ret = applyDiff(diff, map, false);
-
-  std::shared_ptr<event::EventBusIf> bus{};
-  {
-    std::lock_guard<std::mutex> lock{mutex_};
-    bus = bus_.lock();
-    if (bus == nullptr) {
-      throw EXCEPT("Event bus is invalid");
-    }
-  }
-
-  if (!ret) {
-    applyDiff(diff, map, true);
-    bus->publish(event::EbpfFailureEvent{map_ptr});
+void EbpfManager::scheduleServiceConfig(const ServiceKey &hook) {
+  auto executor = executor_.lock();
+  auto self = weak_from_this();
+  if (executor == nullptr || self.expired()) {
+    // 没有执行器（单元测试或初始化早期）时退化为同步执行
+    loadServiceConfig(hook);
     return;
   }
 
-  bus->publish(event::EbpfEvent{map_ptr, diff_ptr, services_});
-}
+  executor->post(io::TaskCb{FUNCTION_LINE, [self, hook] {
+                              auto manager = self.lock();
+                              if (manager == nullptr) {
+                                return; // 管理器已析构，任务作废
+                              }
 
-/**
- * @brief 内核态程序数组失败事件到达
- * @note Path: ConfigManager > Region > PinnedMap(hash) > EbpfManager > PinnedMap(array)
- * @note                                                  EbpfManager < PinnedMap(array)（失败）
- *
- * @param event 事件对象
- */
-void EbpfManager::onProgArrayFailureEvent(const event::EventIf &event) {
-  LOG(error, "Ebpf program array failure event arrived");
-
-  auto map_ptr = event.getMap();
-  auto &map = *map_ptr;
-  auto diff_ptr = event.getDiff();
-  auto &diff = *diff_ptr;
-
-  // 形参传入的 diff 与缓存的 diff_ 是有差别的，差别的这部分才是需要回退的
-  auto diff_bak = diff_;
-  daemon::Diff::subtract(diff_bak, diff);
-  applyDiff(diff_bak, map, true);
-  diff_ = diff; // 更新缓存
-
-  std::shared_ptr<event::EventBusIf> bus{};
-  {
-    std::lock_guard<std::mutex> lock{mutex_};
-    bus = bus_.lock();
-    if (bus == nullptr) {
-      throw EXCEPT("Event bus is invalid");
-    }
-  }
-
-  // 出错后返回上层，Hash 事件
-  bus->publish(event::EbpfFailureEvent{map_ptr});
+                              try {
+                                manager->loadServiceConfig(hook);
+                              } catch (const std::exception &exc) {
+                                GLOBAL_LOG(error,
+                                           "Reloading configuration of service \"{}\" "
+                                           "failed: {}",
+                                           hook.name, exc.what());
+                              }
+                            }});
 }
 
 } // namespace ebpf

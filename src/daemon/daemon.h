@@ -12,12 +12,15 @@
 #include "src/ebpf/ebpf_manager.h"
 #include "src/ebpf/pinned_map_manager.h"
 #include "src/ebpf/region.h"
+#include "src/event/event_bus_if.hpp"
+#include "src/io/executor.h"
 #include "src/log/logger.h"
 #include "src/monitor/monitor_if.h"
 #include "src/subscribe/json_subscriber_if.h"
 #include "src/subscribe/yaml_subscriber_if.h"
 #include "src/thread/thread_if.h"
 #include "config_manager.h"
+#include "config_pipeline.h"
 // clang-format on
 
 namespace hebpf {
@@ -31,9 +34,12 @@ class Daemon : public DaemonIf,
                public subscribe::YamlSubscriberIf,
                public log::Loggable<log::Id::daemon> {
 public:
-  explicit Daemon(std::unique_ptr<ConfigManager> conf_mngr, std::unique_ptr<ebpf::Region> region,
-                  std::unique_ptr<ebpf::EbpfManager> ebpf_mngr,
-                  std::unique_ptr<ebpf::PinnedMapManager> pinned_mngr);
+  explicit Daemon(std::shared_ptr<ConfigManager> conf_mngr, std::shared_ptr<ebpf::Region> region,
+                  std::shared_ptr<ebpf::EbpfManager> ebpf_mngr,
+                  std::shared_ptr<ebpf::PinnedMapManager> pinned_mngr,
+                  std::shared_ptr<io::ExecutorIf> executor,
+                  std::weak_ptr<event::EventBusIf> event_bus);
+  ~Daemon() override;
 
   void run() override;
   void stop() override;
@@ -47,11 +53,12 @@ private:
   void publish(const nlohmann::json &status);
 
   std::atomic<bool> running_;
-  std::unique_ptr<ConfigManager> conf_mngr_;            // 对象内部已考虑线程安全, 不需要外部加锁
-  std::unique_ptr<ebpf::Region> region_;                // 对象内部已考虑线程安全, 不需要外部加锁
-  std::unique_ptr<ebpf::EbpfManager> ebpf_mngr_;        // 对象内部已考虑线程安全, 不需要外部加锁
-  std::unique_ptr<ebpf::PinnedMapManager> pinned_mngr_; // 直接操作 eBPF map
+  std::shared_ptr<ConfigManager> conf_mngr_;            // 内部线程安全
+  std::shared_ptr<ebpf::Region> region_;                // 内部线程安全
+  std::shared_ptr<ebpf::EbpfManager> ebpf_mngr_;        // 内部线程安全
+  std::shared_ptr<ebpf::PinnedMapManager> pinned_mngr_; // 直接操作 eBPF map
   std::unique_ptr<collector::HostMeminfo> meminfo_;     // 纯用户态采集, 不依赖 eBPF
+  std::shared_ptr<ConfigPipeline> pipeline_;            // 配置下发流水线（独立线程）
 
   std::mutex mutex_;
   std::shared_ptr<QueueDaemonMonitor> status_queue_;

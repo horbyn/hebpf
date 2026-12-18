@@ -1,101 +1,55 @@
 // clang-format off
 #include "event.h"
+#include "src/common/enum_name.hpp"
 // clang-format on
 
 namespace hebpf {
 namespace event {
 
-EventIf::EventIf(std::shared_ptr<daemon::HookMap> map) : map_(map) {}
+PipelineEvent::PipelineEvent(std::uint64_t revision, PipelinePhase phase, Stage stage,
+                             const std::string &detail)
+    : revision_{revision}, phase_{phase}, stage_{stage}, detail_{detail} {}
 
 /**
- * @brief 设置 HookMap 对象
+ * @brief 获取版本
  *
- * @param map HookMap 对象
+ * @return std::uint64_t 版本号
  */
-void EventIf::setMap(std::shared_ptr<daemon::HookMap> map) { map_ = map; }
+std::uint64_t PipelineEvent::getRevision() const noexcept { return revision_; }
 
 /**
- * @brief 获取 HookMap 对象
+ * @brief 获取 pipeline 阶段
  *
- * @return std::shared_ptr<daemon::HookMap> 共享指针形式
+ * @return PipelinePhase 阶段枚举值
  */
-std::shared_ptr<daemon::HookMap> hebpf::event::EventIf::getMap() const { return map_; }
+PipelinePhase PipelineEvent::getPhase() const noexcept { return phase_; }
 
 /**
- * @brief 设置 Diff 对象
+ * @brief 获取事务状态
  *
- * @param diff 对象
+ * @return Stage 状态枚举值
  */
-void EventIf::setDiff(std::shared_ptr<std::vector<daemon::Diff>> diff) { diff_ = diff; }
+Stage PipelineEvent::getStage() const noexcept { return stage_; }
 
 /**
- * @brief 获取 Diff 对象
+ * @brief 获取上一次事务的详细信息
  *
- * @return std::shared_ptr<std::vector<daemon::Diff>> 共享指针形式
+ * @return std::string 详情
  */
-std::shared_ptr<std::vector<daemon::Diff>> EventIf::getDiff() const { return diff_; }
-
-ConfigEvent::ConfigEvent(std::shared_ptr<daemon::HookMap> map,
-                         std::shared_ptr<std::vector<daemon::Diff>> diff)
-    : EventIf(map) {
-  setDiff(diff);
-}
-
-RegionEvent::RegionEvent(std::shared_ptr<daemon::HookMap> hook_map,
-                         std::shared_ptr<ebpf::RegionMap> region_map,
-                         std::shared_ptr<std::vector<daemon::Diff>> diff)
-    : EventIf(hook_map), region_{region_map} {
-  setDiff(diff);
-}
+std::string PipelineEvent::getDetail() const noexcept { return detail_; }
 
 /**
- * @brief 获取 RegionMap 对象
+ * @brief 序列化通知事件
  *
- * @return std::shared_ptr<ebpf::RegionMap> 指针
+ * @param json JSON 对象
+ * @param event 事件
  */
-std::shared_ptr<ebpf::RegionMap> RegionEvent::getRegionMap() const { return region_; }
-
-RegionFailureEvent::RegionFailureEvent(std::shared_ptr<daemon::HookMap> map,
-                                       std::shared_ptr<std::vector<daemon::Diff>> diff)
-    : EventIf(map) {
-  setDiff(diff);
+void to_json(nlohmann::json &json, const PipelineEvent &event) {
+  json = nlohmann::json{{"revision", event.getRevision()},
+                        {"phase", std::string{enumName(event.getPhase())}},
+                        {"stage", event.getStage()},
+                        {"detail", event.getDetail()}};
 }
-
-HashEvent::HashEvent(std::shared_ptr<daemon::HookMap> hook_map,
-                     std::shared_ptr<std::vector<daemon::Diff>> diff)
-    : EventIf(hook_map) {
-  setDiff(diff);
-}
-
-HashFailureEvent::HashFailureEvent(std::shared_ptr<daemon::HookMap> map,
-                                   std::shared_ptr<std::vector<daemon::Diff>> diff)
-    : EventIf(map) {
-  setDiff(diff);
-}
-
-EbpfEvent::EbpfEvent(std::shared_ptr<daemon::HookMap> hook_map,
-                     std::shared_ptr<std::vector<daemon::Diff>> diff,
-                     std::shared_ptr<ebpf::ServiceMap> ebpf_map)
-    : EventIf(hook_map), service_map_{ebpf_map} {
-  setDiff(diff);
-}
-
-/**
- * @brief 获取服务列表
- *
- * @return std::shared_ptr<ebpf::ServiceMap> 服务列表
- */
-std::shared_ptr<ebpf::ServiceMap> EbpfEvent::getServiceMap() const { return service_map_; }
-
-EbpfFailureEvent::EbpfFailureEvent(std::shared_ptr<daemon::HookMap> map) : EventIf(map) {}
-
-ProgArrayFailureEvent::ProgArrayFailureEvent(std::shared_ptr<daemon::HookMap> map,
-                                             std::shared_ptr<std::vector<daemon::Diff>> diff)
-    : EventIf(map) {
-  setDiff(diff);
-}
-
-CompleteEvent::CompleteEvent(std::shared_ptr<daemon::HookMap> map) : EventIf(map) {}
 
 } // namespace event
 } // namespace hebpf

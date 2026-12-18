@@ -19,6 +19,7 @@
 #include "src/ebpf/ebpf_manager.h"
 #include "src/event/event_bus.h"
 #include "src/inotify/inotify_manager.h"
+#include "src/io/executor.h"
 #include "src/io/io.h"
 #include "src/monitor/monitor.h"
 #include "src/monitor/monitor_factory.h"
@@ -127,6 +128,11 @@ int main(int argc, char **argv) {
     auto inotify = std::make_shared<inotify::InotifyManager>();
     inotify->initManager(io_ctx);
 
+    auto executor = std::make_shared<io::Executor>();
+    if (executor == nullptr) {
+      throw EXCEPT("Failed to create pipeline executor");
+    }
+
     auto event_bus = std::make_shared<event::EventBus>();
     if (event_bus == nullptr) {
       throw EXCEPT("Failed to create event bus");
@@ -138,7 +144,7 @@ int main(int argc, char **argv) {
     }
     pinned_ringbuf->init();
 
-    auto ebpf_manager = std::make_unique<ebpf::EbpfManager>(event_bus);
+    auto ebpf_manager = std::make_shared<ebpf::EbpfManager>();
     if (!ebpf_manager->setIoContext(io_ctx)) {
       throw EXCEPT("Failed to setup io context");
     }
@@ -149,10 +155,10 @@ int main(int argc, char **argv) {
       throw EXCEPT("Failed to setup pinned ringbuf manager");
     }
     auto daemon = std::make_shared<daemon::Daemon>(
-        std::make_unique<daemon::ConfigManager>(event_bus),
-        std::make_unique<ebpf::Region>(event_bus), std::move(ebpf_manager),
-        std::make_unique<ebpf::PinnedMapManager>(event_bus));
+        std::make_shared<daemon::ConfigManager>(), std::make_shared<ebpf::Region>(), ebpf_manager,
+        std::make_shared<ebpf::PinnedMapManager>(), executor, event_bus);
     auto watcher = std::make_shared<daemon::ConfigWatcher>(inotify);
+    watcher->setExecutor(executor);
     watcher->attach(daemon);
 
     auto queue = std::make_shared<Queue<nlohmann::json>>();
@@ -211,8 +217,8 @@ int main(int argc, char **argv) {
     klog_queue->stop();
     pinned_ringbuf->unregisterQueue(klog_queue->getType());
     klog->stop();
-    inotify->destroyManager();
     daemon->stop();
+    inotify->destroyManager();
     if (monitor != nullptr) {
       monitor->stop();
     }

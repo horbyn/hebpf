@@ -70,11 +70,13 @@ bool RingBufferMap::registerQueue(std::shared_ptr<QueueRaw> queue) {
     return false;
   }
 
-  if (queues_[type] != nullptr) {
+  // 注册发生在配置流水线线程、读取发生在 reactor 线程
+  // 因此 queues_ 的读写必须使用原子的 shared_ptr 操作
+  if (std::atomic_load(&queues_[type]) != nullptr) {
     return true;
   }
 
-  queues_[type] = std::move(queue);
+  std::atomic_store(&queues_[type], std::move(queue));
 
   return true;
 }
@@ -91,7 +93,7 @@ bool RingBufferMap::unregisterQueue(uint32_t type) {
     return false;
   }
 
-  queues_[type].reset();
+  std::atomic_store(&queues_[type], std::shared_ptr<QueueRaw>{});
   return true;
 }
 
@@ -118,7 +120,7 @@ int RingBufferMap::onEvent(const void *data, size_t size) {
     return -1;
   }
 
-  auto &queue = queues_[type];
+  auto queue = std::atomic_load(&queues_[type]);
   if (queue == nullptr) {
     ++stats_.unhandled_type;
     return -1;

@@ -1,95 +1,56 @@
 #pragma once
 
 // clang-format off
-#include <memory>
-#include "src/daemon/hooks.h"
-#include "src/ebpf/region_map.h"
-#include "src/ebpf/service_map.h"
+#include <cstdint>
+#include <string>
+#include <string_view>
+#include "nlohmann/json.hpp"
+#include "tx.h"
 // clang-format on
-
-class Region;
 
 namespace hebpf {
 namespace event {
 
+/**
+ * @brief 通知事件的基类
+ */
 class EventIf {
 public:
-  explicit EventIf(std::shared_ptr<daemon::HookMap> map);
+  explicit EventIf() = default;
   virtual ~EventIf() = default;
-
-  void setMap(std::shared_ptr<daemon::HookMap> map);
-  std::shared_ptr<daemon::HookMap> getMap() const;
-
-  void setDiff(std::shared_ptr<std::vector<daemon::Diff>> diff);
-  std::shared_ptr<std::vector<daemon::Diff>> getDiff() const;
-
-protected:
-  std::shared_ptr<daemon::HookMap> map_;
-  std::shared_ptr<std::vector<daemon::Diff>> diff_;
 };
 
-class ConfigEvent final : public EventIf {
-public:
-  explicit ConfigEvent(std::shared_ptr<daemon::HookMap> map,
-                       std::shared_ptr<std::vector<daemon::Diff>> diff);
+/**
+ * @brief 事务的阶段变化
+ */
+enum class PipelinePhase : std::uint8_t {
+  Started,    // 事务开始
+  StageDone,  // 某个阶段成功
+  Committed,  // 事务提交
+  RolledBack, // 事务回滚
 };
 
-class RegionEvent final : public EventIf {
+/**
+ * @brief 配置事务的通知事件
+ */
+class PipelineEvent final : public EventIf {
 public:
-  explicit RegionEvent(std::shared_ptr<daemon::HookMap> hook_map,
-                       std::shared_ptr<ebpf::RegionMap> region_map,
-                       std::shared_ptr<std::vector<daemon::Diff>> diff);
-  std::shared_ptr<ebpf::RegionMap> getRegionMap() const;
+  PipelineEvent(std::uint64_t revision, PipelinePhase phase, Stage stage,
+                const std::string &detail);
+
+  std::uint64_t getRevision() const noexcept;
+  PipelinePhase getPhase() const noexcept;
+  Stage getStage() const noexcept;
+  std::string getDetail() const noexcept;
 
 private:
-  std::shared_ptr<ebpf::RegionMap> region_;
+  std::uint64_t revision_;
+  PipelinePhase phase_;
+  Stage stage_;
+  std::string detail_;
 };
 
-class RegionFailureEvent final : public EventIf {
-public:
-  explicit RegionFailureEvent(std::shared_ptr<daemon::HookMap> map,
-                              std::shared_ptr<std::vector<daemon::Diff>> diff);
-};
-
-class HashEvent final : public EventIf {
-public:
-  explicit HashEvent(std::shared_ptr<daemon::HookMap> hook_map,
-                     std::shared_ptr<std::vector<daemon::Diff>> diff);
-};
-
-class HashFailureEvent final : public EventIf {
-public:
-  explicit HashFailureEvent(std::shared_ptr<daemon::HookMap> map,
-                            std::shared_ptr<std::vector<daemon::Diff>> diff);
-};
-
-class EbpfEvent final : public EventIf {
-public:
-  explicit EbpfEvent(std::shared_ptr<daemon::HookMap> hook_map,
-                     std::shared_ptr<std::vector<daemon::Diff>> diff,
-                     std::shared_ptr<ebpf::ServiceMap> ebpf_map);
-
-  std::shared_ptr<ebpf::ServiceMap> getServiceMap() const;
-
-private:
-  std::shared_ptr<ebpf::ServiceMap> service_map_;
-};
-
-class EbpfFailureEvent final : public EventIf {
-public:
-  explicit EbpfFailureEvent(std::shared_ptr<daemon::HookMap> map);
-};
-
-class ProgArrayFailureEvent final : public EventIf {
-public:
-  explicit ProgArrayFailureEvent(std::shared_ptr<daemon::HookMap> map,
-                                 std::shared_ptr<std::vector<daemon::Diff>> diff);
-};
-
-class CompleteEvent final : public EventIf {
-public:
-  explicit CompleteEvent(std::shared_ptr<daemon::HookMap> map);
-};
+void to_json(nlohmann::json &json, const PipelineEvent &event);
 
 } // namespace event
 } // namespace hebpf
