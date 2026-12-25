@@ -1,6 +1,6 @@
 #!/bin/bash
 # 构建依赖安装脚本
-# 开发容器（deploy/Dockerfile）与 CI 共用同一份依赖清单
+# 开发容器（deploy/dev/Dockerfile）与 CI 共用同一份依赖清单
 set -e
 
 # 容器内是 root，CI runner 上是普通用户
@@ -52,7 +52,7 @@ DEPS_DEV=(
 usage() {
   echo "用法: $0 [--dev]"
   echo "  默认只安装编译依赖（CI 使用）"
-  echo "  --dev 额外安装开发调试工具（deploy/Dockerfile 使用）"
+  echo "  --dev 额外安装开发调试工具（deploy/dev/Dockerfile 使用）"
 }
 
 WITH_DEV=0

@@ -35,12 +35,9 @@
 void generateEmptyConfigFile() {
   using namespace hebpf;
 
-  daemon::Configs::EbpfMap ebpfs{};
-  ebpfs.emplace("example",
-                std::make_shared<daemon::ConfigEbpf>("/path/to/libhebpf_xx.so",
-                                                     "/path/to/config.json", -1, 0, 0, "example"));
   daemon::Configs config{};
-  config.setEbpfs(ebpfs);
+  config.setPrometheusEnabled(true);
+  config.setDebugServerEnabled(true);
 
   YAML::Emitter out{};
   out << YAML::BeginMap;
@@ -67,17 +64,13 @@ void generateEmptyConfigFile() {
   out << YAML::EndMap;
 
   out << YAML::Newline;
-  out << YAML::Comment("以下是 eBPF 程序配置");
+  out << YAML::Comment("ebpf:\n"
+                       "  TOP_Sched_Switch:\n"
+                       "    lib: ../lib/libhebpf_top_sched_switch.so\n"
+                       "    config: ebpf/runqlat.json\n"
+                       "    order: 1");
   out << YAML::Newline;
-
-  auto ebpf_vec = config.getEbpfs();
-  if (!ebpf_vec.empty()) {
-    YAML::Node node{};
-    for (const auto &[name, ptr] : ebpf_vec) {
-      node[name] = *ptr;
-    }
-    out << YAML::Key << daemon::CONFIGS_EBPFSO << YAML::Value << node;
-  }
+  out << YAML::Key << daemon::CONFIGS_EBPFSO << YAML::Value << YAML::BeginMap << YAML::EndMap;
   out << YAML::EndMap;
 
   auto configfile = std::string{daemon::CONFIGS_DEFAULT};

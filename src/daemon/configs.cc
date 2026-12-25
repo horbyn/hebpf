@@ -1,6 +1,7 @@
 // clang-format off
 #include "configs.hpp"
 #include <filesystem>
+#include <system_error>
 #include "spdlog/fmt/ranges.h"
 #include "src/common/assert.h"
 #include "src/common/enum_name.hpp"
@@ -9,6 +10,32 @@
 
 namespace hebpf {
 namespace daemon {
+
+namespace {
+
+/**
+ * @brief 将配置中的相对路径解析为基于主配置文件所在目录的路径
+ *
+ * @param base_dir 主配置文件所在目录（为空表示保持相对当前工作目录）
+ * @param path 配置中的路径
+ * @return std::string 解析后的路径
+ */
+std::string resolveConfigPath(const std::filesystem::path &base_dir, const std::string &path) {
+  if (path.empty()) {
+    return {};
+  }
+
+  std::filesystem::path p{path};
+  if (p.is_absolute()) {
+    return p.lexically_normal().string();
+  }
+  if (base_dir.empty()) {
+    return p.lexically_normal().string();
+  }
+  return (base_dir / p).lexically_normal().string();
+}
+
+} // namespace
 
 ConfigEbpf::ConfigEbpf()
     : lib_{}, config_{}, ifindex_{FD_INVALID}, order_{0}, prog_id_{0}, name_{} {}
@@ -436,7 +463,28 @@ Configs Configs::loadFromConfig(std::string_view filepath) {
   if (fs::is_regular_file(path) && !fs::is_empty(path)) {
     YAML::Node node = YAML::LoadFile(path.string());
     configs = node.as<daemon::Configs>();
-  }
+
+    // lib/config 的相对路径以主配置文件所在目录为基准，避免依赖进程工作目录
+    fs::path base_dir = path.parent_path();
+    if (!base_dir.empty()) {
+      std::error_code ec{};
+      auto abs_base_dir = fs::absolute(base_dir, ec);
+      if (!ec) {
+        base_dir = abs_base_dir.lexically_normal();
+      }
+    }
+
+    auto ebpfs = configs.getEbpfs();
+    for (auto &[_, conf] : ebpfs) {
+      if (conf == nullptr) {
+        continue;
+      }
+      const auto lib = conf->getLib();
+      const auto service_config = conf->getConfig();
+      conf->setLib(resolveConfigPath(base_dir, lib));
+      conf->setConfig(resolveConfigPath(base_dir, service_config));
+    } // end for()
+  } // end if()
 
   return configs;
 }

@@ -51,7 +51,7 @@
                       "version": "v0",
                       "datasource": {
                         "type": "prometheus",
-                        "uid": "${DS_PROMETHEUS}"
+                        "uid": "prometheus"
                       },
                       "spec": {
                         "editorMode": "code",
@@ -144,7 +144,7 @@
                       "version": "v0",
                       "datasource": {
                         "type": "prometheus",
-                        "uid": "${DS_PROMETHEUS}"
+                        "uid": "prometheus"
                       },
                       "spec": {
                         "editorMode": "code",
@@ -237,7 +237,7 @@
                       "version": "v0",
                       "datasource": {
                         "type": "prometheus",
-                        "uid": "${DS_PROMETHEUS}"
+                        "uid": "prometheus"
                       },
                       "spec": {
                         "editorMode": "code",
@@ -330,7 +330,7 @@
                       "version": "v0",
                       "datasource": {
                         "type": "prometheus",
-                        "uid": "${DS_PROMETHEUS}"
+                        "uid": "prometheus"
                       },
                       "spec": {
                         "editorMode": "code",
@@ -423,7 +423,7 @@
                       "version": "v0",
                       "datasource": {
                         "type": "prometheus",
-                        "uid": "${DS_PROMETHEUS}"
+                        "uid": "prometheus"
                       },
                       "spec": {
                         "editorMode": "code",
@@ -516,7 +516,7 @@
                       "version": "v0",
                       "datasource": {
                         "type": "prometheus",
-                        "uid": "${DS_PROMETHEUS}"
+                        "uid": "prometheus"
                       },
                       "spec": {
                         "editorMode": "code",
@@ -609,7 +609,7 @@
                       "version": "v0",
                       "datasource": {
                         "type": "prometheus",
-                        "uid": "${DS_PROMETHEUS}"
+                        "uid": "prometheus"
                       },
                       "spec": {
                         "editorMode": "code",
@@ -631,7 +631,7 @@
                       "version": "v0",
                       "datasource": {
                         "type": "prometheus",
-                        "uid": "${DS_PROMETHEUS}"
+                        "uid": "prometheus"
                       },
                       "spec": {
                         "editorMode": "code",
@@ -654,7 +654,7 @@
                       "version": "v0",
                       "datasource": {
                         "type": "prometheus",
-                        "uid": "${DS_PROMETHEUS}"
+                        "uid": "prometheus"
                       },
                       "spec": {
                         "editorMode": "code",
@@ -792,7 +792,7 @@
                       "version": "v0",
                       "datasource": {
                         "type": "prometheus",
-                        "uid": "${DS_PROMETHEUS}"
+                        "uid": "prometheus"
                       },
                       "spec": {
                         "editorMode": "code",
@@ -915,7 +915,7 @@
                       "version": "v0",
                       "datasource": {
                         "type": "prometheus",
-                        "uid": "${DS_PROMETHEUS}"
+                        "uid": "prometheus"
                       },
                       "spec": {
                         "editorMode": "code",
@@ -1058,7 +1058,7 @@
                       "version": "v0",
                       "datasource": {
                         "type": "prometheus",
-                        "uid": "${DS_PROMETHEUS}"
+                        "uid": "prometheus"
                       },
                       "spec": {
                         "editorMode": "code",
@@ -1172,7 +1172,7 @@
                       "version": "v0",
                       "datasource": {
                         "type": "prometheus",
-                        "uid": "${DS_PROMETHEUS}"
+                        "uid": "prometheus"
                       },
                       "spec": {
                         "editorMode": "code",
@@ -1282,7 +1282,7 @@
                       "version": "v0",
                       "datasource": {
                         "type": "prometheus",
-                        "uid": "${DS_PROMETHEUS}"
+                        "uid": "prometheus"
                       },
                       "spec": {
                         "editorMode": "code",
@@ -1392,7 +1392,7 @@
                       "version": "v0",
                       "datasource": {
                         "type": "prometheus",
-                        "uid": "${DS_PROMETHEUS}"
+                        "uid": "prometheus"
                       },
                       "spec": {
                         "editorMode": "code",
@@ -1510,7 +1510,7 @@
                       "version": "v0",
                       "datasource": {
                         "type": "prometheus",
-                        "uid": "${DS_PROMETHEUS}"
+                        "uid": "prometheus"
                       },
                       "spec": {
                         "editorMode": "code",
@@ -1653,7 +1653,7 @@
                       "version": "v0",
                       "datasource": {
                         "type": "prometheus",
-                        "uid": "${DS_PROMETHEUS}"
+                        "uid": "prometheus"
                       },
                       "spec": {
                         "editorMode": "code",
@@ -1764,7 +1764,7 @@
                       "version": "v0",
                       "datasource": {
                         "type": "prometheus",
-                        "uid": "${DS_PROMETHEUS}"
+                        "uid": "prometheus"
                       },
                       "spec": {
                         "editorMode": "code",
@@ -1875,7 +1875,7 @@
                       "version": "v0",
                       "datasource": {
                         "type": "prometheus",
-                        "uid": "${DS_PROMETHEUS}"
+                        "uid": "prometheus"
                       },
                       "spec": {
                         "editorMode": "code",
@@ -1986,7 +1986,7 @@
                       "version": "v0",
                       "datasource": {
                         "type": "prometheus",
-                        "uid": "${DS_PROMETHEUS}"
+                        "uid": "prometheus"
                       },
                       "spec": {
                         "editorMode": "code",
@@ -2078,7 +2078,7 @@
                       "version": "v0",
                       "datasource": {
                         "type": "prometheus",
-                        "uid": "${DS_PROMETHEUS}"
+                        "uid": "prometheus"
                       },
                       "spec": {
                         "editorMode": "code",
@@ -2162,7 +2162,7 @@
                       "version": "v0",
                       "datasource": {
                         "type": "prometheus",
-                        "uid": "${DS_PROMETHEUS}"
+                        "uid": "prometheus"
                       },
                       "spec": {
                         "editorMode": "code",
@@ -2246,7 +2246,7 @@
                       "version": "v0",
                       "datasource": {
                         "type": "prometheus",
-                        "uid": "${DS_PROMETHEUS}"
+                        "uid": "prometheus"
                       },
                       "spec": {
                         "editorMode": "code",
@@ -2338,7 +2338,7 @@
                       "version": "v0",
                       "datasource": {
                         "type": "prometheus",
-                        "uid": "${DS_PROMETHEUS}"
+                        "uid": "prometheus"
                       },
                       "spec": {
                         "editorMode": "code",
@@ -2361,7 +2361,7 @@
                       "version": "v0",
                       "datasource": {
                         "type": "prometheus",
-                        "uid": "${DS_PROMETHEUS}"
+                        "uid": "prometheus"
                       },
                       "spec": {
                         "editorMode": "code",
@@ -2384,7 +2384,7 @@
                       "version": "v0",
                       "datasource": {
                         "type": "prometheus",
-                        "uid": "${DS_PROMETHEUS}"
+                        "uid": "prometheus"
                       },
                       "spec": {
                         "editorMode": "code",
@@ -2526,7 +2526,7 @@
                       "version": "v0",
                       "datasource": {
                         "type": "prometheus",
-                        "uid": "${DS_PROMETHEUS}"
+                        "uid": "prometheus"
                       },
                       "spec": {
                         "editorMode": "code",
@@ -2549,7 +2549,7 @@
                       "version": "v0",
                       "datasource": {
                         "type": "prometheus",
-                        "uid": "${DS_PROMETHEUS}"
+                        "uid": "prometheus"
                       },
                       "spec": {
                         "editorMode": "code",
@@ -2572,7 +2572,7 @@
                       "version": "v0",
                       "datasource": {
                         "type": "prometheus",
-                        "uid": "${DS_PROMETHEUS}"
+                        "uid": "prometheus"
                       },
                       "spec": {
                         "editorMode": "code",
@@ -2684,7 +2684,7 @@
                       "version": "v0",
                       "datasource": {
                         "type": "prometheus",
-                        "uid": "${DS_PROMETHEUS}"
+                        "uid": "prometheus"
                       },
                       "spec": {
                         "editorMode": "code",
@@ -2707,7 +2707,7 @@
                       "version": "v0",
                       "datasource": {
                         "type": "prometheus",
-                        "uid": "${DS_PROMETHEUS}"
+                        "uid": "prometheus"
                       },
                       "spec": {
                         "editorMode": "code",
@@ -2819,7 +2819,7 @@
                       "version": "v0",
                       "datasource": {
                         "type": "prometheus",
-                        "uid": "${DS_PROMETHEUS}"
+                        "uid": "prometheus"
                       },
                       "spec": {
                         "editorMode": "code",
@@ -2842,7 +2842,7 @@
                       "version": "v0",
                       "datasource": {
                         "type": "prometheus",
-                        "uid": "${DS_PROMETHEUS}"
+                        "uid": "prometheus"
                       },
                       "spec": {
                         "editorMode": "code",
@@ -3481,7 +3481,7 @@
             "version": "v0",
             "datasource": {
               "type": "prometheus",
-              "uid": "${DS_PROMETHEUS}"
+              "uid": "prometheus"
             },
             "spec": {
               "query": "label_values(hebpf_runqlat_latency_seconds_sum, cgroup_id)",
@@ -3520,7 +3520,7 @@
             "version": "v0",
             "datasource": {
               "type": "prometheus",
-              "uid": "${DS_PROMETHEUS}"
+              "uid": "prometheus"
             },
             "spec": {
               "query": "label_values(hebpf_top_user_percent, cpu)",
@@ -3559,7 +3559,7 @@
             "version": "v0",
             "datasource": {
               "type": "prometheus",
-              "uid": "${DS_PROMETHEUS}"
+              "uid": "prometheus"
             },
             "spec": {
               "query": "label_values(hebpf_iotrace_events_total, dev)",
@@ -3598,7 +3598,7 @@
             "version": "v0",
             "datasource": {
               "type": "prometheus",
-              "uid": "${DS_PROMETHEUS}"
+              "uid": "prometheus"
             },
             "spec": {
               "query": "label_values(byte_rx_total, ifindex)",

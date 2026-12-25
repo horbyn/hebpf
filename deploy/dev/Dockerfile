@@ -4,9 +4,6 @@ FROM ubuntu:jammy
 ARG DEBIAN_FRONTEND=noninteractive
 ENV TZ=Asia/Shanghai
 
-# x86_64 或 aarch64
-ARG ARCH
-
 # 设置语言
 ENV LC_ALL=en_US.UTF-8
 ENV LANG=en_US.UTF-8
@@ -16,16 +13,17 @@ COPY deps.sh /tmp/deps.sh
 
 RUN apt-get update && apt install -y --no-install-recommends ca-certificates && \
     cp /etc/apt/sources.list /etc/apt/sources.list.bak && \
-    if [ "$ARCH" = "aarch64" ]; then \
+    DEB_ARCH="$(dpkg --print-architecture)" && \
+    if [ "$DEB_ARCH" = "arm64" ]; then \
         sed -i -e 's@//ports.ubuntu.com/\? @//ports.ubuntu.com/ubuntu-ports @g' \
             -e 's@//ports.ubuntu.com@//mirrors.ustc.edu.cn@g' \
             /etc/apt/sources.list; \
-    elif [ "$ARCH" = "x86_64" ]; then \
+    elif [ "$DEB_ARCH" = "amd64" ]; then \
         sed -i 's@//.*archive.ubuntu.com@//mirrors.ustc.edu.cn@g' /etc/apt/sources.list; \
         sed -i 's/security.ubuntu.com/mirrors.ustc.edu.cn/g' /etc/apt/sources.list; \
         sed -i 's/http:/https:/g' /etc/apt/sources.list; \
     else \
-        echo "未知架构，无法设置 apt 代理"; \
+        echo "未知架构 ($DEB_ARCH)，无法设置 apt 代理"; \
         exit 1; \
     fi && \
     bash /tmp/deps.sh --dev && \

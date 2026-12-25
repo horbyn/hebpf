@@ -82,6 +82,11 @@ jobs:
           path: dist
           merge-multiple: true
 
+      - name: 打包监控组件（Prometheus / Loki / Grafana 容器交付）
+        env:
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}
+        run: bash scripts/pack-monitoring.sh dist
+
       - name: 生成 Release 说明
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
